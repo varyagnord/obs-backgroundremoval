@@ -12,7 +12,7 @@
 | DEB для amd64 | Откройте файл установщиком приложений или выполните `sudo apt install ./obs-ppmatting-xdna_0.1.0_amd64.deb` | `sudo apt remove obs-ppmatting-xdna` |
 | ZIP для Linux x86-64 | Распакуйте архив и положите вложенную папку `obs-ppmatting-xdna` в `${XDG_CONFIG_HOME:-$HOME/.config}/obs-studio/plugins/` | Переместите эту папку из каталога плагинов |
 
-DEB использует системные пути OBS семейства Debian и требует пакет OBS с `libobs.so.30` и libstdc++ от GCC 13 или новее. Если дистрибутив OBS меняет ABI или пути плагинов, соберите плагин под этот дистрибутив.
+Пакетам нужны `libobs.so.30`, glibc 2.38 или новее и libstdc++ с `GLIBCXX_3.4.32` (GCC 13.2 или новее). DEB использует системные пути OBS семейства Debian. Если дистрибутив OBS меняет ABI или пути плагинов, соберите плагин под этот дистрибутив.
 
 Встроенный ONNX Runtime поддерживает CPU. Для режима **GPU (AMD MIGraphX)** нужны ONNX Runtime 1.26 с MIGraphX, совместимые библиотеки ROCm и драйвер графики AMD. При замерах GPU использовалась сборка исходников на Fedora с системными ONNX Runtime и MIGraphX. Готовые пакеты ориентированы на NPU и CPU.
 

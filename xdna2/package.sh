@@ -84,7 +84,7 @@ Section: video
 Priority: optional
 Architecture: amd64
 Maintainer: Varyag Nord <varyagnord@users.noreply.github.com>
-Depends: obs-studio (>= 32.2), libc6 (>= 2.34), libstdc++6 (>= 13), libgcc-s1, libgbm1, libdrm-amdgpu1, libegl1, libgl1, libuuid1
+Depends: obs-studio (>= 32.2), libc6 (>= 2.38), libstdc++6 (>= 13.2), libgcc-s1, libgbm1, libdrm-amdgpu1, libegl1, libgl1, libuuid1
 Homepage: https://github.com/varyagnord/obs-backgroundremoval
 Description: PP-MattingV2 alpha matting filter for native OBS Studio
  Real-time background removal using an AMD XDNA2 NPU with a CPU mode.

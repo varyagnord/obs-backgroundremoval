@@ -8,7 +8,10 @@ Source0: payload.tar.gz
 ExclusiveArch: x86_64
 AutoReqProv: no
 Requires: obs-studio >= 32.2
-Requires: glibc, libgcc, libstdc++, libdrm, libuuid, mesa-libgbm
+Requires: libobs.so.30()(64bit)
+Requires: glibc >= 2.38
+Requires: libstdc++ >= 13.2
+Requires: libgcc, libdrm, libuuid, mesa-libgbm
 Requires: libglvnd-egl, libglvnd-glx
 %global debug_package %{nil}
 %global __os_install_post %{nil}

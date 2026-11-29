@@ -69,6 +69,23 @@ for object in mlff8_front.o mlff16_high_pair.o mlff16_front.o mlff32_high.o mlff
         break
     fi
 done
+prepare_dpp() {
+    local mode=$1
+    shift
+    local object
+    for object; do
+        if [[ ! -s "$object" || mlff8_front.cc -nt "$object" || build_mlff8_front.sh -nt "$object" ||
+              dpp_tail.cc -nt "$object" || dpp_pool.cc -nt "$object" || dpp_neck.cc -nt "$object" ]]; then
+            ./build_mlff8_front.sh "$mode"
+            return
+        fi
+    done
+}
+prepare_dpp --dpp dpp_projection.o dpp_tail_compact.o
+prepare_dpp --dpp-attention dpp_pool.o
+prepare_dpp --dpp-vector-softmax dpp_attention_{2,4,6}_matrix_softmax.o
+prepare_dpp --dpp-mlp dpp_mlp_{2,4,6}.o
+prepare_dpp --dpp-neck dpp_mid.o dpp_neck.o
 if [[ ! -s mlff4_front.o || mlff4_front.cc -nt mlff4_front.o ||
       mlff2_pointwise.h -nt mlff4_front.o || build_mlff4_front.sh -nt mlff4_front.o ]]; then
     ./build_mlff4_front.sh
