@@ -10,6 +10,12 @@
   "libobs_registration": "Passed",
   "bundled_xrt_and_ort_resolved": true,
   "debian_native_install_tested": false,
+  "source_rebuild_matches_installed": [
+    "bin/64bit/libppmatting_xdna.so",
+    "bin/64bit/obs-ppmatting-xdna.so",
+    "data/ppmatting.elf",
+    "data/weights.u16le"
+  ],
   "recordings": [
     {
       "backend": "npu",

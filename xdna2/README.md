@@ -45,4 +45,4 @@ The reference AIE toolchain uses MLIR-AIE 1.4.5 with the kernel sources at commi
 
 `tests/smoke-packages.sh DIST MOTION_CLIP REPORT_DIRECTORY` checks hashes and libobs module registration in all three extracted package layouts. It then runs NPU and CPU recording tests in a separate OBS profile. Use a local clip with a visible person and a working Wayland or X11 session. The script uses a temporary mount namespace to test without the host XRT installation.
 
-The reference packaging test used Fedora 45 for all three extracted layouts. The DEB was registered with libobs on that host. [Package test results](tests/package-validation.json)
+The reference packaging test used Fedora 45 for all three extracted layouts. The DEB was registered with libobs on that host. A clean rebuild reproduced both plugin libraries, the XDNA2 image and the packed weight buffer byte for byte. [Package test results](tests/package-validation.json)
