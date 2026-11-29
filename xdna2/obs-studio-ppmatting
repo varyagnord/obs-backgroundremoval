@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root="${XDG_CACHE_HOME:-$HOME/.cache}/obs-ppmatting-xdna"
+mkdir -p -- "$root/tmp"
+chmod 700 -- "$root/tmp"
+export TMPDIR="$root/tmp"
+exec /usr/bin/obs "$@"

@@ -7,6 +7,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # OBS Plugin: Portrait Background Removal / Virtual Green-screen and Low-Light Enhancement
 
+## This fork · PP-MattingV2 on AMD XDNA2
+
+This fork adds a Linux OBS effect filter that runs all **317 PP-MattingV2 graph nodes on the NPU** at a 448×256 model input. A single XRT submission can compute up to **three masks**. Six OBS sources were tested together. The filter keeps its last mask between inferences and skips recomputation for identical inputs.
+
+[Download RPM, DEB or ZIP](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.1.0) · [Install](xdna2/docs/INSTALL.md) · [Results and methods](xdna2/docs/BENCHMARKS.md) · [Русский](xdna2/README.ru.md) · [Licenses](xdna2/docs/LICENSING.md)
+
+On the tested Ryzen AI 9 HX 470, one 1440p60 AV1 recording averaged **17.4 W on NPU**, **45.3 W on CPU** and **55.1 W on Radeon 890M with MIGraphX**. CPU core power dropped from **33.5 W to 2.9 W** when inference moved from CPU to NPU. The NPU produced **58.0 fresh masks/s** in that scene. At 1080p60 with six sources, it averaged **76.1 masks/s across all sources**.
+
+The release targets native Linux x86-64 OBS 32.2 and bundles the filter, CPU mode, NPU runtime, model and weights. [Source and build guide](xdna2/README.md)
+
+## Upstream OBS Background Removal
+
 <div align="center">
 
 [![GitHub](https://img.shields.io/github/license/royshil/obs-backgroundremoval)](https://github.com/royshil/obs-backgroundremoval/blob/main/LICENSE)

@@ -1,0 +1,25 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d matte;
+sampler_state linearSampler {
+    Filter = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+struct Vertex {
+    float4 pos : POSITION;
+    float2 uv : TEXCOORD0;
+};
+Vertex transform(Vertex v) {
+    v.pos = mul(float4(v.pos.xyz, 1.0), ViewProj);
+    return v;
+}
+float4 applyMask(Vertex v) : TARGET {
+    return image.Sample(linearSampler, v.uv) * matte.Sample(linearSampler, v.uv).r;
+}
+technique Mask {
+    pass {
+        vertex_shader = transform(v);
+        pixel_shader = applyMask(v);
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "frames": 36,
+  "frame_p95_ms": 18.529020,
+  "prepare_p50_ms": 0.071694,
+  "prepare_p95_ms": 0.112907,
+  "dispatch_p95_ms": 18.438069,
+  "cycle_frames": true,
+  "period_us": 33333,
+  "repeats": 1200,
+  "repeat_p50_ms": 17.831399,
+  "repeat_p95_ms": 18.512967,
+  "repeat_max_ms": 19.249936,
+  "repeat_over_30fps_budget": 0,
+  "prepare_warm": null
+}

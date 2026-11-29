@@ -1,0 +1,8 @@
+/build/
+/dist/
+/npu/mean-only.onnx
+/npu/native-head/*.npz
+/npu/native-head/*.o
+/npu/native-head/cache/
+/npu/native-head/aie.mlir.prj/
+/npu/native-head/rust-native/target/

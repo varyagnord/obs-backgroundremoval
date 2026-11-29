@@ -1,0 +1,80 @@
+{
+  "2fb8b36f-399c-470c-85f7-9d2557aa4954.csv": {
+    "frames": {
+      "begin": 731,
+      "queue": 731,
+      "dequeue": 713,
+      "publish": 708,
+      "upload": 708,
+      "reuse": 5
+    },
+    "latency": {
+      "render": {
+        "samples": 731,
+        "p50_ms": 0.216002,
+        "p95_ms": 0.336927,
+        "max_ms": 0.654198
+      },
+      "scale": {
+        "samples": 731,
+        "p50_ms": 0.023884,
+        "p95_ms": 0.039033,
+        "max_ms": 0.111076
+      },
+      "stage": {
+        "samples": 731,
+        "p50_ms": 0.148246,
+        "p95_ms": 0.228004,
+        "max_ms": 0.337638
+      },
+      "queue_wait": {
+        "samples": 713,
+        "p50_ms": 10.945773,
+        "p95_ms": 16.560217,
+        "max_ms": 17.449653
+      },
+      "worker": {
+        "samples": 708,
+        "p50_ms": 17.399059,
+        "p95_ms": 26.156908,
+        "max_ms": 27.104361
+      },
+      "worker_reuse": {
+        "samples": 5,
+        "p50_ms": 0.041277,
+        "p95_ms": 0.785773,
+        "max_ms": 0.785773
+      },
+      "worker_to_publish": {
+        "samples": 708,
+        "p50_ms": 0.000631,
+        "p95_ms": 0.002324,
+        "max_ms": 0.02183
+      },
+      "publish_to_upload": {
+        "samples": 708,
+        "p50_ms": 13.1673995,
+        "p95_ms": 22.617877,
+        "max_ms": 27.445046
+      },
+      "capture_to_upload": {
+        "samples": 708,
+        "p50_ms": 33.677291,
+        "p95_ms": 50.329901,
+        "max_ms": 59.945626
+      },
+      "mask_update_interval": {
+        "samples": 714,
+        "p50_ms": 16.664005500000002,
+        "p95_ms": 16.946507,
+        "max_ms": 50.072
+      },
+      "rendered_mask_age": {
+        "samples": 738,
+        "p50_ms": 33.7378885,
+        "p95_ms": 50.381226,
+        "max_ms": 66.825006
+      }
+    }
+  }
+}

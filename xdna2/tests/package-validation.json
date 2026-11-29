@@ -1,0 +1,39 @@
+{
+  "host": "Fedora 45 / Ryzen AI 9 HX 470 / kernel 7.3.4",
+  "obs_version": "32.2.2",
+  "host_xrt_hidden": true,
+  "package_layouts": [
+    "RPM",
+    "DEB",
+    "ZIP"
+  ],
+  "libobs_registration": "Passed",
+  "bundled_xrt_and_ort_resolved": true,
+  "debian_native_install_tested": false,
+  "recordings": [
+    {
+      "backend": "npu",
+      "format": {
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "60/1",
+        "nb_read_frames": "734"
+      },
+      "renderSkippedFrames": 0,
+      "outputSkippedFrames": 0,
+      "outputTotalFrames": 732
+    },
+    {
+      "backend": "cpu",
+      "format": {
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "368"
+      },
+      "renderSkippedFrames": 0,
+      "outputSkippedFrames": 0,
+      "outputTotalFrames": 366
+    }
+  ]
+}

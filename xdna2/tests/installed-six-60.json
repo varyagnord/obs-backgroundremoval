@@ -1,0 +1,440 @@
+{
+  "0599c440-ce58-4405-b3b4-34e3a28d9aab.csv": {
+    "frames": {
+      "begin": 730,
+      "queue": 730,
+      "dequeue": 163,
+      "publish": 161,
+      "upload": 161,
+      "reuse": 0
+    },
+    "latency": {
+      "render": {
+        "samples": 730,
+        "p50_ms": 0.1192465,
+        "p95_ms": 0.199051,
+        "max_ms": 0.602101
+      },
+      "scale": {
+        "samples": 730,
+        "p50_ms": 0.0080095,
+        "p95_ms": 0.014316,
+        "max_ms": 0.21456
+      },
+      "stage": {
+        "samples": 730,
+        "p50_ms": 0.087888,
+        "p95_ms": 0.15568,
+        "max_ms": 0.341345
+      },
+      "queue_wait": {
+        "samples": 163,
+        "p50_ms": 6.159981,
+        "p95_ms": 11.655203,
+        "max_ms": 11.899919
+      },
+      "worker": {
+        "samples": 161,
+        "p50_ms": 36.240234,
+        "p95_ms": 37.525036,
+        "max_ms": 38.978041
+      },
+      "worker_to_publish": {
+        "samples": 161,
+        "p50_ms": 0.001203,
+        "p95_ms": 0.002185,
+        "max_ms": 0.029935
+      },
+      "publish_to_upload": {
+        "samples": 161,
+        "p50_ms": 4.930141,
+        "p95_ms": 9.434108,
+        "max_ms": 11.693244
+      },
+      "capture_to_upload": {
+        "samples": 161,
+        "p50_ms": 50.103759,
+        "p95_ms": 50.561051,
+        "max_ms": 51.107629
+      },
+      "mask_update_interval": {
+        "samples": 162,
+        "p50_ms": 67.29382899999999,
+        "p95_ms": 83.793774,
+        "max_ms": 133.43365
+      },
+      "rendered_mask_age": {
+        "samples": 736,
+        "p50_ms": 83.2227865,
+        "p95_ms": 116.77035,
+        "max_ms": 166.87451
+      }
+    }
+  },
+  "5d828550-80fe-4600-b584-58a86a199ebf.csv": {
+    "frames": {
+      "begin": 730,
+      "queue": 730,
+      "dequeue": 163,
+      "publish": 160,
+      "upload": 160,
+      "reuse": 0
+    },
+    "latency": {
+      "render": {
+        "samples": 730,
+        "p50_ms": 0.111833,
+        "p95_ms": 0.184053,
+        "max_ms": 0.533063
+      },
+      "scale": {
+        "samples": 730,
+        "p50_ms": 0.007589,
+        "p95_ms": 0.012914,
+        "max_ms": 0.057117
+      },
+      "stage": {
+        "samples": 730,
+        "p50_ms": 0.08495349999999999,
+        "p95_ms": 0.140371,
+        "max_ms": 0.422536
+      },
+      "queue_wait": {
+        "samples": 163,
+        "p50_ms": 7.054366,
+        "p95_ms": 11.327443,
+        "max_ms": 16.589211
+      },
+      "worker": {
+        "samples": 160,
+        "p50_ms": 36.2250505,
+        "p95_ms": 37.558078,
+        "max_ms": 38.630635
+      },
+      "worker_to_publish": {
+        "samples": 160,
+        "p50_ms": 0.0011275,
+        "p95_ms": 0.002024,
+        "max_ms": 0.002384
+      },
+      "publish_to_upload": {
+        "samples": 160,
+        "p50_ms": 5.158400500000001,
+        "p95_ms": 10.04759,
+        "max_ms": 12.277381
+      },
+      "capture_to_upload": {
+        "samples": 160,
+        "p50_ms": 50.076463000000004,
+        "p95_ms": 50.702083,
+        "max_ms": 51.307691
+      },
+      "mask_update_interval": {
+        "samples": 161,
+        "p50_ms": 82.099849,
+        "p95_ms": 84.112298,
+        "max_ms": 133.581565
+      },
+      "rendered_mask_age": {
+        "samples": 736,
+        "p50_ms": 83.176174,
+        "p95_ms": 116.78603,
+        "max_ms": 166.566727
+      }
+    }
+  },
+  "b07e9276-80b9-4d9d-a45b-b69dacb2cbf5.csv": {
+    "frames": {
+      "begin": 730,
+      "queue": 730,
+      "dequeue": 163,
+      "publish": 159,
+      "upload": 159,
+      "reuse": 1
+    },
+    "latency": {
+      "render": {
+        "samples": 730,
+        "p50_ms": 0.11570549999999999,
+        "p95_ms": 0.197388,
+        "max_ms": 0.884236
+      },
+      "scale": {
+        "samples": 730,
+        "p50_ms": 0.007474,
+        "p95_ms": 0.013234,
+        "max_ms": 0.047097
+      },
+      "stage": {
+        "samples": 730,
+        "p50_ms": 0.087688,
+        "p95_ms": 0.145771,
+        "max_ms": 0.85415
+      },
+      "queue_wait": {
+        "samples": 163,
+        "p50_ms": 6.205575,
+        "p95_ms": 15.678255,
+        "max_ms": 16.976272
+      },
+      "worker": {
+        "samples": 159,
+        "p50_ms": 36.534532,
+        "p95_ms": 38.001043,
+        "max_ms": 39.955552
+      },
+      "worker_reuse": {
+        "samples": 1,
+        "p50_ms": 0.08608,
+        "p95_ms": 0.08608,
+        "max_ms": 0.08608
+      },
+      "worker_to_publish": {
+        "samples": 159,
+        "p50_ms": 0.001363,
+        "p95_ms": 0.002445,
+        "max_ms": 0.003907
+      },
+      "publish_to_upload": {
+        "samples": 159,
+        "p50_ms": 8.666147,
+        "p95_ms": 13.515638,
+        "max_ms": 14.230249
+      },
+      "capture_to_upload": {
+        "samples": 159,
+        "p50_ms": 50.267344,
+        "p95_ms": 51.055592,
+        "max_ms": 52.699563
+      },
+      "mask_update_interval": {
+        "samples": 159,
+        "p50_ms": 81.787148,
+        "p95_ms": 84.348828,
+        "max_ms": 149.609331
+      },
+      "rendered_mask_age": {
+        "samples": 736,
+        "p50_ms": 83.26908700000001,
+        "p95_ms": 117.136452,
+        "max_ms": 183.147332
+      }
+    }
+  },
+  "cfee2e32-232c-4394-b992-1083b14fd015.csv": {
+    "frames": {
+      "begin": 730,
+      "queue": 730,
+      "dequeue": 163,
+      "publish": 160,
+      "upload": 160,
+      "reuse": 0
+    },
+    "latency": {
+      "render": {
+        "samples": 730,
+        "p50_ms": 0.1385385,
+        "p95_ms": 0.224157,
+        "max_ms": 0.471498
+      },
+      "scale": {
+        "samples": 730,
+        "p50_ms": 0.009793,
+        "p95_ms": 0.01634,
+        "max_ms": 0.063157
+      },
+      "stage": {
+        "samples": 730,
+        "p50_ms": 0.10605700000000001,
+        "p95_ms": 0.173613,
+        "max_ms": 0.358097
+      },
+      "queue_wait": {
+        "samples": 163,
+        "p50_ms": 0.056626,
+        "p95_ms": 9.235998,
+        "max_ms": 16.826773
+      },
+      "worker": {
+        "samples": 160,
+        "p50_ms": 36.922689,
+        "p95_ms": 39.19695,
+        "max_ms": 41.564768
+      },
+      "worker_to_publish": {
+        "samples": 160,
+        "p50_ms": 0.001152,
+        "p95_ms": 0.002003,
+        "max_ms": 0.031339
+      },
+      "publish_to_upload": {
+        "samples": 160,
+        "p50_ms": 6.8111180000000004,
+        "p95_ms": 11.907273,
+        "max_ms": 14.230078
+      },
+      "capture_to_upload": {
+        "samples": 160,
+        "p50_ms": 50.16502800000001,
+        "p95_ms": 50.585005,
+        "max_ms": 51.07594
+      },
+      "mask_update_interval": {
+        "samples": 160,
+        "p50_ms": 67.37460999999999,
+        "p95_ms": 83.770371,
+        "max_ms": 150.128066
+      },
+      "rendered_mask_age": {
+        "samples": 736,
+        "p50_ms": 83.3297405,
+        "p95_ms": 116.897507,
+        "max_ms": 183.593694
+      }
+    }
+  },
+  "d447879c-bdfc-4ae0-b021-431fb9d5ced4.csv": {
+    "frames": {
+      "begin": 731,
+      "queue": 731,
+      "dequeue": 163,
+      "publish": 159,
+      "upload": 159,
+      "reuse": 0
+    },
+    "latency": {
+      "render": {
+        "samples": 731,
+        "p50_ms": 0.215121,
+        "p95_ms": 0.331888,
+        "max_ms": 0.903603
+      },
+      "scale": {
+        "samples": 731,
+        "p50_ms": 0.026159,
+        "p95_ms": 0.040686,
+        "max_ms": 0.081061
+      },
+      "stage": {
+        "samples": 731,
+        "p50_ms": 0.157333,
+        "p95_ms": 0.243203,
+        "max_ms": 0.830116
+      },
+      "queue_wait": {
+        "samples": 163,
+        "p50_ms": 0.05414,
+        "p95_ms": 9.597912,
+        "max_ms": 11.54081
+      },
+      "worker": {
+        "samples": 159,
+        "p50_ms": 36.914549,
+        "p95_ms": 39.533586,
+        "max_ms": 42.029814
+      },
+      "worker_to_publish": {
+        "samples": 159,
+        "p50_ms": 0.001142,
+        "p95_ms": 0.002073,
+        "max_ms": 0.018354
+      },
+      "publish_to_upload": {
+        "samples": 159,
+        "p50_ms": 6.801365,
+        "p95_ms": 11.460481,
+        "max_ms": 13.757157
+      },
+      "capture_to_upload": {
+        "samples": 159,
+        "p50_ms": 50.202443,
+        "p95_ms": 50.520726,
+        "max_ms": 51.066131
+      },
+      "mask_update_interval": {
+        "samples": 159,
+        "p50_ms": 67.032062,
+        "p95_ms": 83.619379,
+        "max_ms": 150.820336
+      },
+      "rendered_mask_age": {
+        "samples": 738,
+        "p50_ms": 83.469831,
+        "p95_ms": 116.951207,
+        "max_ms": 183.294326
+      }
+    }
+  },
+  "e0292113-592f-4714-83d7-55266531352b.csv": {
+    "frames": {
+      "begin": 730,
+      "queue": 730,
+      "dequeue": 163,
+      "publish": 161,
+      "upload": 161,
+      "reuse": 0
+    },
+    "latency": {
+      "render": {
+        "samples": 730,
+        "p50_ms": 0.111423,
+        "p95_ms": 0.181558,
+        "max_ms": 0.515721
+      },
+      "scale": {
+        "samples": 730,
+        "p50_ms": 0.007584,
+        "p95_ms": 0.012713,
+        "max_ms": 0.040566
+      },
+      "stage": {
+        "samples": 730,
+        "p50_ms": 0.08288899999999999,
+        "p95_ms": 0.137646,
+        "max_ms": 0.418579
+      },
+      "queue_wait": {
+        "samples": 163,
+        "p50_ms": 7.966194,
+        "p95_ms": 10.535017,
+        "max_ms": 16.452086
+      },
+      "worker": {
+        "samples": 161,
+        "p50_ms": 36.254119,
+        "p95_ms": 37.439196,
+        "max_ms": 38.618222
+      },
+      "worker_to_publish": {
+        "samples": 161,
+        "p50_ms": 0.001152,
+        "p95_ms": 0.001974,
+        "max_ms": 0.002324
+      },
+      "publish_to_upload": {
+        "samples": 161,
+        "p50_ms": 6.284553,
+        "p95_ms": 11.060877,
+        "max_ms": 13.385957
+      },
+      "capture_to_upload": {
+        "samples": 161,
+        "p50_ms": 50.049508,
+        "p95_ms": 50.853535,
+        "max_ms": 51.643256
+      },
+      "mask_update_interval": {
+        "samples": 162,
+        "p50_ms": 68.15759299999999,
+        "p95_ms": 84.238593,
+        "max_ms": 133.866185
+      },
+      "rendered_mask_age": {
+        "samples": 736,
+        "p50_ms": 83.0864815,
+        "p95_ms": 116.6895,
+        "max_ms": 166.600811
+      }
+    }
+  }
+}
