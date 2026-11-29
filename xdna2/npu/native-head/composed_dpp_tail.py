@@ -554,6 +554,9 @@ def main():
             project_row_dma=args.project_row_dma, packed_projection_reduce=args.packed_projection_reduce,
             stream_rows=args.stream_backbone_rows, resident_rows=args.resident_backbone_rows,
             merge_stdc45=args.merge_stdc45, merge_stdc67=args.merge_stdc67)
+        missing_kernels = [stage for stage in operations if not (backbone.HERE / f"{stage.symbol}.o").is_file()]
+        if missing_kernels:
+            backbone.build(missing_kernels)
         _, payload = backbone.weight_dma_payload(operations, params, words, args.backbone_weight_scope)
         payload_segments.append(payload)
         payload_segments.extend(panels for _, panels in additional_weight_payloads(
