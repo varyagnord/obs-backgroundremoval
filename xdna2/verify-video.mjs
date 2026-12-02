@@ -22,7 +22,8 @@ try {
         filterSettings: { device },
     });
     const deadline = Date.now() + 30000;
-    const first30 = `[obs-ppmatting-xdna] ${device} frame 30 computed`;
+    const executionDevice = process.env.PP_OBS_EXPECT_DEVICE ?? device;
+    const first30 = `[obs-ppmatting-xdna] ${executionDevice} frame 30 computed`;
     while (!(await readFile(obsLog, 'utf8')).includes(first30)) {
         if (Date.now() >= deadline)
             throw new Error(`OBS did not compute 30 frames in ${device} mode`);

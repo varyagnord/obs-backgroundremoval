@@ -1,6 +1,6 @@
 # PP-MattingV2 XDNA2 filter
 
-[Downloads](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.1.0) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Licenses](docs/LICENSING.md) · [Русский](README.ru.md)
+[Downloads](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.0) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Licenses](docs/LICENSING.md) · [Русский](README.ru.md)
 
 The source filter is implemented in `filter.cpp`. The render path prepares RGB on the GPU and can share input buffers through DMA-BUF. The XRT bridge uses a common weight buffer and one-, two- or three-frame submissions. The model program runs on XDNA2. The worker queues fresh frames for mask generation and uploads each result for OBS compositing.
 
@@ -21,7 +21,7 @@ The output in `build/` uses the per-user OBS plugin layout. The build dynamicall
 
 ## Recompile the NPU program
 
-The release includes `obs-ppmatting-xdna-model-build-inputs-0.1.0.tar.zst` with the read-only inputs used by the AIE graph builder. The documented graph changes can also be performed from the upstream ONNX using the tools and packers in this repository. Verify the archive first.
+The [0.1.0 release](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.1.0) includes `obs-ppmatting-xdna-model-build-inputs-0.1.0.tar.zst` with the read-only inputs used by the AIE graph builder. The documented graph changes can also be performed from the upstream ONNX using the tools and packers in this repository. Verify the archive first.
 
 ```sh
 tar --zstd -xf obs-ppmatting-xdna-model-build-inputs-0.1.0.tar.zst
@@ -39,10 +39,20 @@ export PP_NATIVE_PY=/path/to/python
 
 The reference AIE toolchain uses MLIR-AIE 1.4.5 with the kernel sources at commit [86ca39d3](https://github.com/Xilinx/mlir-aie/tree/86ca39d361d3b24bebfd2f699131fabb8fa47fc4), Peano at [e587aea7](https://github.com/Xilinx/llvm-aie/tree/e587aea753468df60af2a9747f2ebb6d115d296d), and XRT 2.27 with `aiebu-asm`. The MLIR-AIE Python environment also needs NumPy and ONNX. Exact installed release hashes are in [verified-installed.sha256](tests/verified-installed.sha256).
 
+## CPU build and release packaging
+
+With GCC 16 and the OpenVINO 2026.5 wheel installed, set
+`PP_OPENVINO_ROOT` to the wheel's `openvino` package directory and
+`PP_CPU_OPT_MODEL` to the downloaded release ZIP's
+`obs-ppmatting-xdna/data/cpu` directory. Run `build.sh` as above using a fresh
+`PP_OBS_BUILD` directory. The regular CPU IR and the portable optimized
+model are installed alongside the sparse cache for supported Intel CPUs.
+
+`package.sh OBS_PLUGIN_DIR PREVIOUS_RELEASE_ZIP OUTPUT_DIR` creates the
+RPM and ZIP from the verified release payload. It uses the published 0.1.0
+ZIP for the pinned ONNX Runtime and XRT dependencies. The release manifest
+pins the binaries and prebuilt model data used for packaging.
+
 ## Test packages
 
-`package.sh` takes the verified plugin directory, XRT prefix, ONNX Runtime 1.26 CPU wheel libraries and licenses directory, and an output directory. It changes the library search paths in the copied binaries to load the bundled runtimes. The model and NPU image are copied byte for byte.
-
-`tests/smoke-packages.sh DIST MOTION_CLIP REPORT_DIRECTORY` checks hashes and libobs module registration in all three extracted package layouts. It then runs NPU and CPU recording tests in a separate OBS profile. Use a local clip with a visible person and a working Wayland or X11 session. The script uses a temporary mount namespace to test without the host XRT installation.
-
-The reference packaging test used Fedora 45 for all three extracted layouts. The DEB was registered with libobs on that host. A clean rebuild reproduced both plugin libraries, the XDNA2 image and the packed weight buffer byte for byte. [Package test results](tests/package-validation.json)
+`tests/smoke-packages.sh DIST MOTION_CLIP REPORT_DIRECTORY` checks both package layouts and runs the ZIP in stock OBS. The test uses a separate OBS profile and does not touch the camera. Set `PP_OBS_NPU_EXPECT_DEVICE=npu` when testing on an AMD XDNA2 host with firmware and a working driver.

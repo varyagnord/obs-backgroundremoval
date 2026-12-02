@@ -8,7 +8,9 @@ name: Release CD
 
 on:
   push:
-    tags: ['*']
+    tags:
+      - '*'
+      - '!xdna-v*'
 
 permissions: {}
 

@@ -100,7 +100,7 @@ if [[ ${PP_OBS_TIMELINE:-0} == 1 ]]; then
     export PPMATTING_OBS_TIMELINE_DIR="$report/timelines"
     mkdir -p -- "$PPMATTING_OBS_TIMELINE_DIR"
 fi
-XDG_CONFIG_HOME="$config" "$root/obs-studio-ppmatting" --multi --profile PPMattingTest --collection PPMattingTest \
+XDG_CONFIG_HOME="$config" "${PP_OBS_EXECUTABLE:-$root/obs-studio-ppmatting}" --multi --profile PPMattingTest --collection PPMattingTest \
     --disable-missing-files-check --disable-updater --minimize-to-tray --unfiltered_log > "$log" 2>&1 &
 obs=$!
 printf '%s\n' "$obs" > "$report/obs.pid"
