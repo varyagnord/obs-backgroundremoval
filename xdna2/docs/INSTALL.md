@@ -1,6 +1,8 @@
 # Install PP-MattingV2 in OBS Studio
 
-This release supports native OBS Studio 32.2 or newer on Fedora 45 x86-64.
+This release supports Fedora 45 x86-64 with native OBS Studio 32.2 or newer.
+The amd64 DEB supports Debian 13 and Ubuntu 26.04 with native OBS Studio
+30.2.3 or newer from the distribution repositories.
 The optimized CPU path requires AVX2 and FMA. It dispatches to AVX-VNNI
 where available. The archive includes the model, OpenVINO, ONNX Runtime and
 XRT userspace libraries. OBS Studio and system graphics libraries are
@@ -14,18 +16,24 @@ installed separately.
    system.
 
 ```bash
-sudo dnf install ./obs-ppmatting-xdna-0.2.0-1.fc45.x86_64.rpm
+sudo dnf install ./obs-ppmatting-xdna-0.2.2-1.fc45.x86_64.rpm
 ```
 
-For installation without administrator privileges, download the ZIP.
+On Debian 13 or Ubuntu 26.04, open the DEB in the software installer or run:
+
+```bash
+sudo apt install ./obs-ppmatting-xdna_0.2.2_amd64.deb
+```
+
+For installation on Fedora without administrator privileges, download the ZIP.
 Extract the inner `obs-ppmatting-xdna` folder into
 `${XDG_CONFIG_HOME:-$HOME/.config}/obs-studio/plugins/` so that
 `obs-ppmatting-xdna/bin/64bit/` and `obs-ppmatting-xdna/data/` are side by side.
 Use one installation method. To uninstall, remove that folder or run
-`sudo dnf remove obs-ppmatting-xdna`.
+`sudo dnf remove obs-ppmatting-xdna` on Fedora or
+`sudo apt remove obs-ppmatting-xdna` on Debian or Ubuntu.
 
 Verify downloads with the release's `SHA256SUMS`. The ZIP includes a second
 manifest inside the plugin folder. AMD XDNA2 requires the host kernel driver
 and firmware. AMD MIGraphX requires a compatible system ONNX Runtime build
-with the MIGraphX provider and ROCm. This release's OBS package is for
-native Fedora, with separate builds required for Windows, macOS and Flatpak.
+with the MIGraphX provider and ROCm. Windows has its own ZIP in the same release. macOS and Flatpak require separate builds.

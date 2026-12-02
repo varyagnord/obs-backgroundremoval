@@ -2,11 +2,11 @@
 
 Дополнение форка для нативной OBS Studio 32.2 на Linux x86-64. Фильтр удаляет фон на лету. Все 317 узлов PP-MattingV2 с входом 448×256 выполняются на NPU. Одно задание XRT может вернуть до трёх масок. Проверена работа сцены с шестью источниками.
 
-[Скачать RPM или ZIP](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.0) · [Установка](docs/INSTALL.ru.md) · [Методика и данные](docs/BENCHMARKS.md) · [Лицензии](docs/LICENSING.md) · [English](../README.md)
+[Скачать RPM, DEB или ZIP](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2) · [Установка](docs/INSTALL.ru.md) · [Методика и данные](docs/BENCHMARKS.md) · [Лицензии](docs/LICENSING.md) · [English](../README.md)
 
-## Версия 0.2.0
+## Версия 0.2.2
 
-Выпуск для Fedora 45 включает режим CPU на OpenVINO с динамическим выбором
+Выпуск для Fedora 45, Debian 13 и Ubuntu 26.04 включает режим CPU на OpenVINO с динамическим выбором
 AVX2/FMA или AVX-VNNI, точным выходом маски R8 и асинхронным чтением кадров.
 AMD XDNA2 остаётся доступен на совместимом оборудовании.
 

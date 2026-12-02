@@ -1,8 +1,8 @@
 # PP-MattingV2 XDNA2 filter
 
-[Downloads](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.0) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Licenses](docs/LICENSING.md) · [Русский](README.ru.md)
+[Downloads](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Licenses](docs/LICENSING.md) · [Русский](README.ru.md)
 
-[Windows x64 release](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.1-windows) · [Windows installation](windows/INSTALL.md)
+[Windows x64 release](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2) · [Windows installation](windows/INSTALL.md)
 
 The source filter is implemented in `filter.cpp`. The render path prepares RGB on the GPU and can share input buffers through DMA-BUF. The XRT bridge uses a common weight buffer and one-, two- or three-frame submissions. The model program runs on XDNA2. The worker queues fresh frames for mask generation and uploads each result for OBS compositing.
 
@@ -54,6 +54,18 @@ model are installed alongside the sparse cache for supported Intel CPUs.
 RPM and ZIP from the verified release payload. It uses the published 0.1.0
 ZIP for the pinned ONNX Runtime and XRT dependencies. The release manifest
 pins the binaries and prebuilt model data used for packaging.
+
+### Debian and Ubuntu
+
+Build the DEB payload on Debian 13 amd64 with `libobs-dev`, GCC 14, OpenSSL 3
+and the OpenVINO 2026.5 Linux SDK. Set `PP_ONNXRUNTIME_INCLUDE` to the ONNX
+Runtime 1.26 development headers and `PP_ONNXRUNTIME_LIBRARY` to the bundled
+`libonnxruntime.so.1` from the Fedora ZIP. Use the checked Fedora model files and
+reuse its XDNA2 bridge with `PP_PGO_LIBRARY`. Set `PP_OPENVINO_ROOT` and
+`PP_CPU_OPT_MODEL` as above. Pass the resulting payload and the extracted
+Fedora plugin directory to `package-deb.sh PAYLOAD FEDORA_ZIP_PLUGIN OUTPUT`.
+The DEB uses the Debian/Ubuntu OBS module and data paths.
+
 
 ## Test packages
 

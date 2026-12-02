@@ -18,9 +18,11 @@ mkdir -p "$build/bin/64bit" "$build/data/xrt"
 )
 read -r -a graphics_cflags <<< "$(pkg-config --cflags libobs libdrm_amdgpu egl gl)"
 read -r -a graphics_libs <<< "$(pkg-config --libs libobs libdrm_amdgpu egl gl)"
+ort_include=${PP_ONNXRUNTIME_INCLUDE:-/usr/include/onnxruntime}
+ort_library=${PP_ONNXRUNTIME_LIBRARY:--lonnxruntime}
 g++ -std=c++20 -O3 -march=x86-64 -mtune=generic -ffp-contract=off -flto=auto -fPIC -fvisibility=hidden -Wall -Wextra -Werror -shared filter.cpp host-pixels.cpp \
-    "${graphics_cflags[@]}" -I/usr/include/obs -I/usr/include/onnxruntime -Ithird-party/gbm \
-    -lonnxruntime -l:libgbm.so.1 -ldl -pthread "${graphics_libs[@]}" \
+    "${graphics_cflags[@]}" -I/usr/include/obs -I"$ort_include" -Ithird-party/gbm \
+    "$ort_library" -l:libgbm.so.1 -ldl -pthread "${graphics_libs[@]}" \
     -o "$build/bin/64bit/obs-ppmatting-xdna.so"
 rm -f -- "$build/bin/64bit/libppmatting_xdna.so"
 cp -r data/. "$build/data/"
