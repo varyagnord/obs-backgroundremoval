@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <bit>
@@ -19,8 +20,11 @@
 #include <thread>
 #include <vector>
 
+#include "async-host-capture.hpp"
 #include "cpu-affinity.hpp"
+#include "cpu-runtime.hpp"
 #include "frame-timeline.hpp"
+#include "host-pixels.hpp"
 #include "npu-adapter.hpp"
 #include "shared-input.hpp"
 #include "shared-npu-session.hpp"
@@ -37,6 +41,15 @@ using Clock = std::chrono::steady_clock;
 enum class SharedResult { Updated, Reused, Dropped };
 constexpr auto pair_budget = std::chrono::microseconds(31200);
 constexpr int late_mask_limit = 31;
+
+bool has_sparse_alpha(const uint8_t *mask)
+{
+    unsigned transparent = 0;
+    for (uint32_t y = height / 16; y < height; y += height / 8)
+        for (uint32_t x = width / 16; x < width; x += width / 8)
+            transparent += mask[y * width + x] == 0;
+    return transparent >= 32;
+}
 
 bool low_output_rate()
 {
@@ -58,22 +71,8 @@ std::chrono::nanoseconds pair_deadline()
     return 3 * period;
 }
 
-bool same_host_input(const std::vector<uint8_t> &current, const std::vector<uint8_t> &previous,
-                     bool rgb_only)
-{
-    if (std::memcmp(current.data(), previous.data(), current.size()) == 0)
-        return true;
-    if (!rgb_only)
-        return false;
-    // The NPU normalizes three color channels and writes its own fourth input value.
-    for (std::size_t offset = 0; offset < current.size(); offset += 4) {
-        if (std::memcmp(current.data() + offset, previous.data() + offset, 3) != 0)
-            return false;
-    }
-    return true;
-}
-
 struct Bfree { void operator()(char *p) const { bfree(p); } };
+
 std::string module_path(const char *name)
 {
     std::unique_ptr<char, Bfree> path(obs_module_file(name));
@@ -82,16 +81,102 @@ std::string module_path(const char *name)
     return path.get();
 }
 
+class OpenVinoInference {
+    struct CloseLibrary {
+        void operator()(void *library) const { dlclose(library); }
+    };
+
+public:
+    OpenVinoInference(const char *library, const std::string &model_path, int threads, int parallel_threads, bool start_paced)
+        : library(dlopen(library, RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE)),
+          run_frame(resolve<decltype(&ppmatting_cpu_run)>("ppmatting_cpu_run")),
+          model(nullptr, resolve<decltype(&ppmatting_cpu_close)>("ppmatting_cpu_close"))
+    {
+        std::array<char, 512> error{};
+        const auto open = reinterpret_cast<decltype(&ppmatting_cpu_open_v2)>(dlsym(this->library.get(), "ppmatting_cpu_open_v2"));
+        const auto open_v3 = reinterpret_cast<decltype(&ppmatting_cpu_open_v3)>(dlsym(this->library.get(), "ppmatting_cpu_open_v3"));
+        const auto open_v4 = reinterpret_cast<decltype(&ppmatting_cpu_open_v4)>(dlsym(this->library.get(), "ppmatting_cpu_open_v4"));
+        run_v3 = reinterpret_cast<decltype(run_v3)>(dlsym(this->library.get(), "ppmatting_cpu_run_v3"));
+        const auto open_with_pacing = open_v4 && run_v3 ? open_v4 : open_v3;
+        if (open_with_pacing) {
+            model.reset(open_with_pacing(model_path.c_str(), threads, parallel_threads, start_paced, width, height, error.data(), error.size()));
+            if (!model && start_paced && threads == 5)
+                model.reset(open_with_pacing(model_path.c_str(), threads, parallel_threads, false, width, height, error.data(), error.size()));
+        } else if (open) {
+            model.reset(open(model_path.c_str(), threads, parallel_threads, width, height, error.data(), error.size()));
+        } else {
+            const auto legacy = resolve<decltype(&ppmatting_cpu_open)>("ppmatting_cpu_open");
+            model.reset(legacy(model_path.c_str(), threads, width, height, error.data(), error.size()));
+        }
+        if (!open_v4) run_v3 = nullptr;
+        run_v2 = reinterpret_cast<decltype(run_v2)>(dlsym(this->library.get(), "ppmatting_cpu_run_v2"));
+        streams = reinterpret_cast<decltype(streams)>(dlsym(this->library.get(), "ppmatting_cpu_streams"));
+        if (!model)
+            throw std::runtime_error(error.data());
+    }
+
+    bool run(float *rgb, float *alpha, uint8_t *r8, bool paced_camera)
+    {
+        std::array<char, 512> error{};
+        int used = 0;
+        bool written_r8 = false;
+        const bool ok = run_v3 ? run_v3(model.get(), rgb, alpha, r8, paced_camera, &used, &written_r8,
+                                        error.data(), error.size()) :
+                        run_v2 ? run_v2(model.get(), rgb, alpha, paced_camera, &used, error.data(), error.size())
+                               : run_frame(model.get(), rgb, alpha, error.data(), error.size());
+        if (!ok)
+            throw std::runtime_error(error.data());
+        if (written_r8 != last_r8) {
+            blog(LOG_INFO, "[obs-ppmatting-xdna] OpenVINO alpha output: %s", written_r8 ? "R8" : "FP32");
+            last_r8 = written_r8;
+        }
+        if (used && used != last_threads) {
+            blog(LOG_INFO, "[obs-ppmatting-xdna] OpenVINO using %d CPU threads", used);
+            last_threads = used;
+        }
+        if (streams) {
+            const int count = streams(model.get());
+            if (count != last_streams) {
+                blog(LOG_INFO, "[obs-ppmatting-xdna] OpenVINO using %d inference stream(s)", count);
+                last_streams = count;
+            }
+        }
+        return written_r8;
+    }
+
+private:
+    template <class Function>
+    Function resolve(const char *name) const
+    {
+        if (!library)
+            throw std::runtime_error(dlerror());
+        if (const auto address = dlsym(library.get(), name))
+            return reinterpret_cast<Function>(address);
+        throw std::runtime_error(dlerror());
+    }
+
+    const std::unique_ptr<void, CloseLibrary> library;
+    const decltype(&ppmatting_cpu_run) run_frame;
+    decltype(&ppmatting_cpu_streams) streams = nullptr;
+    decltype(&ppmatting_cpu_run_v2) run_v2 = nullptr;
+    decltype(&ppmatting_cpu_run_v3) run_v3 = nullptr;
+    bool last_r8 = false;
+    int last_threads = 0, last_streams = 0;
+    std::unique_ptr<void, decltype(&ppmatting_cpu_close)> model;
+};
+
 class Backend {
 public:
-    explicit Backend(const std::string &mode, const SharedInputTextures *textures)
-        : cpu_affinity(mode == "cpu" ? host_threads : 0), npu(nullptr, ppmatting_obs_close)
+    explicit Backend(const std::string &mode, const SharedInputTextures *textures, bool start_paced)
+        : cpu_affinity(mode == "cpu" ? host_threads : 0)
     {
         if (mode == "npu") {
+            adapter = &NpuAdapter::load(module_path("xrt/libppmatting_xdna.so"));
+            npu = NpuAdapter::Model(nullptr, adapter->close);
             const auto model = module_path("ppmatting.elf"), weights = module_path("weights.u16le");
             if (textures) {
                 const auto fds = textures->descriptors();
-                auto [session, source] = SharedNpuSession::open(model.c_str(), weights.c_str(), fds.data(),
+                auto [session, source] = SharedNpuSession::open(*adapter, model.c_str(), weights.c_str(), fds.data(),
                                                                static_cast<unsigned>(textures->count()));
                 if (session) {
                     pair_available = session->supports_source_pair();
@@ -101,20 +186,60 @@ public:
                     return;
                 }
                 if (textures->count() == shared_input_layout::PairSlots) {
-                    npu.reset(ppmatting_obs_open_shared_pairs(model.c_str(), weights.c_str(), fds.data()));
+                    npu.reset(adapter->open_shared_pairs(model.c_str(), weights.c_str(), fds.data()));
                     pair_available = bool(npu);
                 }
-                if (!npu) npu.reset(ppmatting_obs_open_shared(model.c_str(), weights.c_str(), fds.data()));
+                if (!npu) npu.reset(adapter->open_shared(model.c_str(), weights.c_str(), fds.data()));
                 shared_input = !!npu;
             }
-            if (!npu) npu.reset(ppmatting_obs_open(model.c_str(), weights.c_str()));
+            if (!npu) npu.reset(adapter->open(model.c_str(), weights.c_str()));
             if (!npu)
                 throw std::runtime_error("XRT could not initialize the NPU model");
             return;
         }
+        if (mode == "cpu" && ppmatting_openvino_cpu_supported()) {
+            const std::unique_ptr<char, Bfree> library(obs_module_file("cpu/ppmatting-cpu.so"));
+            if (library) {
+                try {
+                    const std::unique_ptr<char, Bfree> quantized(obs_module_file("cpu/ppmatting-int8.onnx"));
+                    const bool has_vnni = __builtin_cpu_supports("avxvnni");
+                    const int cores = cpu_affinity.cores();
+                    const int threads = has_vnni && cpu_affinity.fast_cores() >= 5 ? 5 : std::min(host_threads, cores);
+                    const bool allow_parallel = cpu_affinity.fast_cores() >= 6 || cores >= 8;
+                    const int parallel_threads = allow_parallel ? 6 : 0;
+                    const std::unique_ptr<char, Bfree> ir(obs_module_file("cpu/ppmatting-int8.xml"));
+                    if (ir) {
+                        try {
+                            openvino = std::make_unique<OpenVinoInference>(library.get(), ir.get(), threads, parallel_threads, start_paced);
+                        } catch (const std::exception &error) {
+                            blog(LOG_WARNING, "[obs-ppmatting-xdna] OpenVINO IR: %s. Loading ONNX", error.what());
+                        }
+                    }
+                    const bool using_ir = bool(openvino);
+                    if (!openvino)
+                        openvino = std::make_unique<OpenVinoInference>(library.get(),
+                            quantized ? quantized.get() : module_path("ppmatting.onnx"), threads, parallel_threads, start_paced);
+                    blog(LOG_INFO, "[obs-ppmatting-xdna] OpenVINO CPU (%s, %s, fast plan %d threads)",
+                         using_ir ? "mixed INT8/FP32 IR" : quantized ? "mixed INT8/FP32 ONNX" : "FP32",
+                         has_vnni ? "AVX-VNNI available" : "AVX2", threads);
+                    return;
+                } catch (const std::exception &error) {
+                    blog(LOG_WARNING, "[obs-ppmatting-xdna] OpenVINO CPU initialization: %s. Using ONNX Runtime",
+                         error.what());
+                }
+            }
+        }
+        if (mode == "cpu" && __builtin_cpu_supports("avx2") && !__builtin_cpu_supports("fma"))
+            blog(LOG_INFO, "[obs-ppmatting-xdna] AVX2 without FMA: using the original FP32 model in ONNX Runtime");
+        open_ort(mode);
+    }
+
+private:
+    void open_ort(const std::string &mode)
+    {
         env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "obs-ppmatting-xdna");
         Ort::SessionOptions options;
-        options.SetIntraOpNumThreads(host_threads).SetInterOpNumThreads(1).SetGraphOptimizationLevel(ORT_ENABLE_ALL);
+        options.SetIntraOpNumThreads(std::min(host_threads, cpu_affinity.cores())).SetInterOpNumThreads(1).SetGraphOptimizationLevel(ORT_ENABLE_ALL);
         options.AddConfigEntry("session.intra_op.allow_spinning", "0");
         if (mode == "gpu") {
             if (!dlopen("libmigraphx_c.so.3", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE))
@@ -148,6 +273,7 @@ public:
         output = session->GetOutputNameAllocated(0, allocator).get();
     }
 
+public:
     bool uses_shared_input() const { return shared_input; }
     bool can_enable_pairs() const { return pair_available; }
     bool allows_source_pair() const { return !pooled || pooled->allows_source_pair(pooled_source); }
@@ -157,7 +283,7 @@ public:
     bool enable_pairs()
     {
         return std::exchange(pair_available, false) &&
-               (pooled ? pooled->enable_pair() : ppmatting_obs_enable_pair(npu.get()));
+               (pooled ? pooled->enable_pair() : adapter->enable_pair(npu.get()));
     }
 
     SharedResult run_shared(int slot, bool compare, uint64_t video_tick, Clock::time_point deadline,
@@ -165,7 +291,7 @@ public:
     {
         const auto status = pooled ? pooled->run(pooled_source, static_cast<unsigned>(slot), compare, video_tick,
                                                  deadline, first_mask, first_single, result)
-                                   : ppmatting_obs_run_shared(npu.get(), static_cast<unsigned>(slot), compare, result);
+                                   : adapter->run_shared(npu.get(), static_cast<unsigned>(slot), compare, result);
         if (status < 0) throw std::runtime_error("XRT shared input execution failed");
         if (status == 2) return SharedResult::Dropped;
         return status == 0 ? SharedResult::Updated : SharedResult::Reused;
@@ -174,7 +300,7 @@ public:
     bool shared_changed(unsigned slot)
     {
         const auto status = pooled ? pooled->compare_input(pooled_source, slot)
-                                   : ppmatting_obs_shared_changed(npu.get(), slot);
+                                   : adapter->shared_changed(npu.get(), slot);
         if (status < 0) throw std::runtime_error("XRT comparison failed");
         return status != 0;
     }
@@ -182,7 +308,7 @@ public:
     void run_shared_pair(unsigned first, unsigned second, uint8_t *alpha_first, uint8_t *alpha_second)
     {
         const bool ok = pooled ? pooled->run_source_pair(pooled_source, first, second, alpha_first, alpha_second)
-                               : ppmatting_obs_run_shared_pair(npu.get(), first, second, alpha_first, alpha_second);
+                               : adapter->run_shared_pair(npu.get(), first, second, alpha_first, alpha_second);
         if (!ok)
             throw std::runtime_error("XRT two-frame execution failed");
     }
@@ -202,26 +328,42 @@ public:
         }
     }
 
-    void run(const uint8_t *rgba, uint8_t *result, float *rgb, float *mask)
+    bool run(const uint8_t *rgba, uint8_t *result, float *rgb, float *mask, bool paced_camera,
+             const uint8_t *previous_rgb_frame)
     {
         if (npu) {
-            if (!ppmatting_obs_run_rgba(npu.get(), rgba, result))
+            if (!adapter->run_rgba(npu.get(), rgba, result))
                 throw std::runtime_error("XRT frame execution failed");
-            return;
+            return true;
         }
-        for (size_t i = 0; i < pixels; ++i) {
-            for (size_t c = 0; c < 3; ++c)
-                rgb[c * pixels + i] = rgba[4 * i + c] * (2.0f / 255.0f) - 1.0f;
+        const auto &converters = host_pixels::converters();
+        if (previous_rgb_frame) {
+            if (!converters.update_rgb(rgba, previous_rgb_frame, rgb, pixels)) return false;
+        } else {
+            converters.rgb(rgba, rgb, pixels);
         }
-        const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-        auto from = Ort::Value::CreateTensor<float>(memory, rgb, 3 * pixels, shape_rgb.data(), shape_rgb.size());
-        auto to = Ort::Value::CreateTensor<float>(memory, mask, pixels, shape_alpha.data(), shape_alpha.size());
-        const char *in = input.c_str(), *out = output.c_str();
-        session->Run(Ort::RunOptions{nullptr}, &in, &from, 1, &out, &to, 1);
-        for (size_t i = 0; i < pixels; ++i) {
-            const float value = std::isfinite(mask[i]) ? std::clamp(mask[i], 0.0f, 1.0f) : 0.0f;
-            result[i] = static_cast<uint8_t>(value * 255.0f + 0.5f);
+        if (openvino) {
+            try {
+                if (openvino->run(rgb, mask, result, paced_camera)) return true;
+            } catch (const std::exception &error) {
+                blog(LOG_WARNING, "[obs-ppmatting-xdna] OpenVINO CPU inference: %s. Using ONNX Runtime", error.what());
+                open_ort("cpu");
+                openvino.reset();
+            }
         }
+        if (!openvino) {
+            if (!ort_input || bound_rgb != rgb || bound_mask != mask) {
+                const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+                ort_input = Ort::Value::CreateTensor<float>(memory, rgb, 3 * pixels, shape_rgb.data(), shape_rgb.size());
+                ort_output = Ort::Value::CreateTensor<float>(memory, mask, pixels, shape_alpha.data(), shape_alpha.size());
+                bound_rgb = rgb;
+                bound_mask = mask;
+            }
+            const char *in = input.c_str(), *out = output.c_str();
+            session->Run(Ort::RunOptions{nullptr}, &in, &ort_input, 1, &out, &ort_output, 1);
+        }
+        converters.alpha(mask, result, pixels);
+        return true;
     }
 
 private:
@@ -234,11 +376,15 @@ private:
             throw std::runtime_error("Unexpected PP-MattingV2 tensor format");
     }
     CpuAffinity cpu_affinity;
-    std::unique_ptr<void, decltype(&ppmatting_obs_close)> npu;
+    const NpuAdapter *adapter = nullptr;
+    NpuAdapter::Model npu{nullptr, nullptr};
     std::shared_ptr<SharedNpuSession> pooled;
     unsigned pooled_source = 0;
+    std::unique_ptr<OpenVinoInference> openvino;
     std::unique_ptr<Ort::Env> env;
     std::unique_ptr<Ort::Session> session;
+    Ort::Value ort_input{nullptr}, ort_output{nullptr};
+    const float *bound_rgb = nullptr, *bound_mask = nullptr;
     std::string input, output;
     bool profiling = false;
     bool shared_input = false;
@@ -252,8 +398,25 @@ struct SharedFrame {
     SharedFence fence{};
 };
 
+struct ReadbackFrame {
+    AsyncHostCapture::Pin pin;
+    AsyncHostCapture::Fence fence;
+};
+
 enum class InputPath { Disabled, Host, Shared };
 enum class PairState { Unavailable, Pending, Ready };
+
+bool direct_progressive_camera(obs_source_t *parent, obs_source_t *target)
+{
+    return target && target == parent && !(obs_source_get_output_flags(target) & OBS_SOURCE_CUSTOM_DRAW) &&
+           std::strcmp(obs_source_get_unversioned_id(target), "v4l2_input") == 0 &&
+           obs_source_get_deinterlace_mode(target) == OBS_DEINTERLACE_MODE_DISABLE;
+}
+
+bool paced_output()
+{
+    return obs_get_frame_interval_ns() >= 33'333'333;
+}
 
 struct Filter {
     obs_source_t *source;
@@ -261,14 +424,56 @@ struct Filter {
     gs_stagesurf_t *staging = nullptr;
     gs_texture_t *matte = nullptr;
     gs_effect_t *effect = nullptr;
+    gs_eparam_t *matte_parameter = nullptr;
+    std::atomic_uint64_t camera_sequence{0};
+    std::atomic_bool paced_camera{false};
+    bool observed_fast_camera = false;
+    uint64_t cadence_tick = 0, cadence_sequence = 0;
+    unsigned slow_windows = 0;
+
+    // Called on the graphics thread for a direct, progressive camera or media source. Count new
+    // input frames over OBS clock time, independently of inference speed and render fan-out.
+    void observe_camera(uint64_t tick, uint64_t sequence)
+    {
+        if (!sequence || !cadence_tick || tick < cadence_tick || tick - cadence_tick > 1'000'000'000) {
+            observed_fast_camera = false;
+            cadence_tick = sequence ? tick : 0;
+            cadence_sequence = sequence;
+            slow_windows = 0;
+            paced_camera.store(false, std::memory_order_relaxed);
+        } else if (tick - cadence_tick >= 250'000'000) {
+            const auto elapsed = tick - cadence_tick;
+            const auto frames = sequence - cadence_sequence;
+            const auto scaled_frames = frames * 1'000'000'000;
+            if (scaled_frames >= 38 * elapsed) observed_fast_camera = true;
+            // A 30 FPS camera can deliver nine frames in one 250 ms observation window.
+            const bool slow = slow_windows == 3 ? scaled_frames < 38 * elapsed : scaled_frames <= 32 * elapsed;
+            if (frames && slow)
+                slow_windows = std::min(slow_windows + 1, 3u);
+            else
+                slow_windows = 0;
+            paced_camera.store(slow_windows == 3, std::memory_order_relaxed);
+            cadence_tick = tick;
+            cadence_sequence = sequence;
+        }
+    }
+
+    std::atomic_bool paced_input{false};
+    uint64_t cpu_start_generation = 0;
+    bool start_paced_input = false;
+    uint64_t last_cpu_tick = 0, last_cpu_generation = 0, last_camera_sequence = 0;
+    obs_source_t *last_cpu_target = nullptr;
+    uint32_t last_cpu_width = 0, last_cpu_height = 0;
     std::mutex mutex;
     std::condition_variable wake;
     std::string mode;
-    std::vector<uint8_t> frame;
+    std::unique_ptr<uint8_t[]> frame;
     std::vector<uint8_t> mask = std::vector<uint8_t>(pixels);
     std::vector<uint8_t> upload = std::vector<uint8_t>(pixels);
+    bool sparse_matte_supported = false;
+    bool sparse_matte = false;
     const std::chrono::nanoseconds pair_window = pair_deadline();
-    std::vector<uint8_t> next_mask = std::vector<uint8_t>(pair_window.count() ? pixels : 0);
+    std::vector<uint8_t> next_mask;
     uint64_t next_mask_frame = 0;
     Clock::time_point mask_captured_at{}, next_mask_captured_at{};
     uint64_t late_masks = 0;
@@ -277,6 +482,9 @@ struct Filter {
     uint64_t staging_failed_generation = 0;
     uint64_t captured = 0, pending_frame = 0, published_frame = 0;
     bool stopping = false, pending = false, published = false, clear = true, have_mask = false;
+    std::unique_ptr<AsyncHostCapture> host_capture;
+    ReadbackFrame pending_readback;
+    bool readback_failed = false;
     std::unique_ptr<SharedInputTextures> shared;
     bool shared_prepared = false, shared_failed = false, packing_shared = false;
     InputPath input_path = InputPath::Disabled;
@@ -301,6 +509,8 @@ struct Filter {
         if (worker.joinable())
             worker.join();
         obs_enter_graphics();
+        pending_readback = {};
+        host_capture.reset();
         shared.reset();
         gs_effect_destroy(effect);
         gs_texture_destroy(matte);
@@ -311,14 +521,32 @@ struct Filter {
             blog(LOG_WARNING, "[obs-ppmatting-xdna] Frame timeline is incomplete");
     }
 
+    // Called with mutex held. Start compilation as soon as the target is known so the
+    // first scene cut does not expose the unfiltered source while a model is opened.
+    void prepare_cpu(obs_source_t *parent)
+    {
+        if (mode == "cpu" && parent && cpu_start_generation != generation) {
+            start_paced_input = paced_output() || direct_progressive_camera(parent, obs_filter_get_target(source));
+            cpu_start_generation = generation;
+            wake.notify_one();
+        }
+    }
+
+    void attached(obs_source_t *parent)
+    {
+        std::lock_guard guard(mutex);
+        prepare_cpu(parent);
+    }
+
     void select(obs_data_t *settings)
     {
         std::string next = obs_data_get_string(settings, "device");
         if (next != "gpu" && next != "cpu")
-            next = "npu";
+            next = NpuAdapter::available() ? "npu" : "cpu";
         {
             std::lock_guard guard(mutex);
-            if (mode == next)
+            const bool retry_cpu = next == "cpu" && input_path == InputPath::Disabled;
+            if (mode == next && !retry_cpu)
                 return;
             mode = std::move(next);
             ++generation;
@@ -328,16 +556,20 @@ struct Filter {
             pair_state = PairState::Unavailable;
             queued = {};
             older = {};
+            pending_readback = {};
             clear = true;
+            prepare_cpu(obs_filter_get_parent(source));
         }
         wake.notify_one();
     }
 
     // Runs with the OBS graphics context current, including on a switch from CPU or GPU to NPU.
-    InputPath prepare_shared_input()
+    InputPath prepare_shared_input(bool rendering = false)
     {
         {
             std::lock_guard guard(mutex);
+            if (rendering && mode == "cpu" && cpu_start_generation != generation)
+                prepare_cpu(obs_filter_get_parent(source));
             if (mode != "npu" || shared_prepared) return input_path;
         }
         std::unique_ptr<SharedInputTextures> textures;
@@ -396,10 +628,15 @@ struct Filter {
 
     void process()
     {
-        std::unique_ptr<Backend> engine;
-        std::vector<uint8_t> local, previous, first_result;
+        AsyncHostCapture::Pin previous_pin;
+        std::unique_ptr<uint8_t[]> local, previous;
+        std::vector<uint8_t> first_result;
         std::vector<uint8_t> result(pixels);
-        std::vector<float> rgb, alpha;
+        // Both tensors keep the same cache-line-aligned address for the worker lifetime.
+        struct AlignedFree { void operator()(float *p) const { std::free(p); } };
+        std::unique_ptr<float, AlignedFree> rgb, alpha;
+        static_assert((pixels * sizeof(float)) % 64 == 0);
+        std::unique_ptr<Backend> engine;
         uint64_t active = 0;
         bool schedule_device = true;
         uint64_t equivalent_serial = 0;
@@ -420,6 +657,7 @@ struct Filter {
                 schedule_device = true;
                 measured = 0;
                 previous_valid = false;
+                previous_pin = {};
                 previous_slot = -1;
                 previous_serial = 0;
                 equivalent_serial = 0;
@@ -429,6 +667,15 @@ struct Filter {
                 auto previous_capture = std::move(last_shared_fence);
                 lock.unlock();
                 engine.reset();
+                bool start_paced = false;
+                if (requested == "cpu") {
+                    lock.lock();
+                    wake.wait(lock, [&] { return stopping || generation != active || cpu_start_generation == active; });
+                    if (stopping) return;
+                    if (generation != active) continue;
+                    start_paced = start_paced_input;
+                    lock.unlock();
+                }
                 try {
                     timeline.worker("open", 0);
                     if (textures && previous_capture.valid()) {
@@ -440,14 +687,17 @@ struct Filter {
                             shared_failed = true;
                         }
                     }
-                    auto opened = std::make_unique<Backend>(requested, textures);
+                    auto opened = std::make_unique<Backend>(requested, textures, start_paced);
                     if (!opened->uses_shared_input()) {
-                        local.resize(4 * pixels);
-                        previous.resize(4 * pixels);
+                        // Each staging buffer is written completely before its first read.
+                        // Leave its pages untouched when asynchronous capture supplies pinned pixels.
+                        if (!local) local = std::make_unique_for_overwrite<uint8_t[]>(4 * pixels);
+                        if (!previous) previous = std::make_unique_for_overwrite<uint8_t[]>(4 * pixels);
                     }
-                    if (requested != "npu") {
-                        rgb.resize(3 * pixels);
-                        alpha.resize(pixels);
+                    if (requested != "npu" && (!rgb || !alpha)) {
+                        rgb.reset(static_cast<float *>(std::aligned_alloc(64, 3 * pixels * sizeof(float))));
+                        alpha.reset(static_cast<float *>(std::aligned_alloc(64, pixels * sizeof(float))));
+                        if (!rgb || !alpha) throw std::bad_alloc();
                     }
                     engine = std::move(opened);
                     {
@@ -465,6 +715,8 @@ struct Filter {
                     blog(LOG_INFO, "[obs-ppmatting-xdna] Selected %s", requested.c_str());
                 } catch (const std::exception &e) {
                     blog(LOG_ERROR, "[obs-ppmatting-xdna] %s: %s", requested.c_str(), e.what());
+                    std::lock_guard guard(mutex);
+                    if (generation == active && mode == "cpu") stop_cpu_capture();
                 }
                 continue;
             }
@@ -500,6 +752,7 @@ struct Filter {
                     continue;
             }
             auto input = std::exchange(queued, SharedFrame{});
+            ReadbackFrame readback;
             SharedFrame first;
             const auto slot = input.slot;
             const bool first_single = turn && turn->runs_first_single();
@@ -515,6 +768,8 @@ struct Filter {
                     first = std::exchange(older, SharedFrame{});
                     busy_older_slot = first.slot;
                 }
+            } else if (pending_readback.pin) {
+                readback = std::exchange(pending_readback, ReadbackFrame{});
             } else {
                 frame.swap(local);
             }
@@ -526,9 +781,23 @@ struct Filter {
             const auto requested = mode;
             lock.unlock();
             timeline.worker("dequeue", frame_id);
-            if (slot < 0 && previous_valid && same_host_input(local, previous, requested == "npu")) {
-                // Keep the latest alpha bytes so identical RGBA frames use the full-frame comparison.
-                previous.swap(local);
+            const uint8_t *rgba = local.get();
+            if (readback.pin) {
+                try {
+                    timeline.worker("readback_wait", frame_id);
+                    readback.fence.wait();
+                    rgba = readback.pin.data();
+                    timeline.worker("readback_ready", frame_id);
+                } catch (const std::exception &error) {
+                    blog(LOG_WARNING, "[obs-ppmatting-xdna] CPU capture: %s", error.what());
+                    std::lock_guard guard(mutex);
+                    if (generation == active) reject_readback();
+                    continue;
+                }
+            }
+            const uint8_t *previous_rgba = previous_pin ? previous_pin.data() : previous.get();
+            if (slot < 0 && previous_valid && requested != "cpu" &&
+                host_pixels::converters().same_rgb(rgba, previous_rgba, pixels)) {
                 timeline.worker("reuse", frame_id);
                 continue;
             }
@@ -554,6 +823,7 @@ struct Filter {
                         busy_older_slot = -1;
                         continue;
                     }
+                    if (ready) next_mask.resize(pixels);
                     pair_state = ready ? PairState::Ready : PairState::Unavailable;
                     if (ready) blog(LOG_INFO, "[obs-ppmatting-xdna] Shared two-frame dispatch enabled");
                     if (!ready) older = {};
@@ -589,7 +859,12 @@ struct Filter {
                         }
                     }
                 } else {
-                    engine->run(local.data(), result.data(), rgb.data(), alpha.data());
+                    const auto *prior = requested == "cpu" && previous_valid ? previous_rgba : nullptr;
+                    if (!engine->run(rgba, result.data(), rgb.get(), alpha.get(),
+                                     paced_input.load(std::memory_order_relaxed), prior)) {
+                        timeline.worker("reuse", frame_id);
+                        continue;
+                    }
                 }
                 turn.reset();
                 timeline.worker("computed", frame_id);
@@ -621,7 +896,9 @@ struct Filter {
                     publish_result(frame_id, input.captured, result);
                 }
                 if (slot < 0) {
-                    previous.swap(local);
+                    previous_pin = std::move(readback.pin);
+                    if (!previous_pin)
+                        previous.swap(local);
                     previous_valid = true;
                 }
                 if (log_frame) {
@@ -640,10 +917,19 @@ struct Filter {
                     next_published = false;
                     clear = true;
                     if (slot >= 0) reject_shared();
+                    else if (mode == "cpu") stop_cpu_capture();
                     else if (mode == "npu") input_path = InputPath::Disabled;
                 }
             }
         }
+    }
+
+    // Called with mutex held after CPU inference and its fallback are unavailable.
+    void stop_cpu_capture()
+    {
+        input_path = InputPath::Disabled;
+        pending = false;
+        pending_readback = {};
     }
 
     void reject_shared()
@@ -657,6 +943,15 @@ struct Filter {
         next_published = false;
         ++generation;
     }
+
+    void reject_readback()
+    {
+        readback_failed = true;
+        if (pending_readback.pin) {
+            pending_readback = {};
+            pending = false;
+        }
+    }
 };
 
 void *create(obs_data_t *settings, obs_source_t *source)
@@ -666,14 +961,20 @@ void *create(obs_data_t *settings, obs_source_t *source)
         const auto effect = module_path("matte.effect");
         obs_enter_graphics();
         f->effect = gs_effect_create_from_file(effect.c_str(), nullptr);
+        if (f->effect && gs_get_device_type() == GS_DEVICE_OPENGL) {
+            const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+            f->sparse_matte_supported = renderer && std::strstr(renderer, "Iris(R) Xe") &&
+                gs_effect_get_technique(f->effect, "SparseMask");
+        }
+        if (f->effect) f->matte_parameter = gs_effect_get_param_by_name(f->effect, "matte");
         f->capture = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
         f->matte = gs_texture_create(width, height, GS_R8, 1, nullptr, GS_DYNAMIC);
-        if (f->effect && f->capture && f->matte) {
+        if (f->matte_parameter && f->capture && f->matte) {
             f->select(settings);
             f->prepare_shared_input();
         }
         obs_leave_graphics();
-        if (!f->effect || !f->capture || !f->matte)
+        if (!f->matte_parameter || !f->capture || !f->matte)
             throw std::runtime_error("Could not create graphics resources");
         auto *ptr = f.get();
         f->worker = std::thread([ptr] { ptr->process(); });
@@ -745,20 +1046,79 @@ bool stage_shared(Filter &f, gs_texture_t *source, uint64_t frame_id, Clock::tim
     }
 }
 
-void stage_host(Filter &f, gs_texture_t *texture, uint64_t frame_id)
+enum class CaptureStatus { Queued, Skipped, UseStaging };
+
+CaptureStatus stage_async_host(Filter &f, gs_texture_t *texture, uint64_t frame_id)
 {
+    static const bool enabled = [] {
+        const auto *value = std::getenv("PPMATTING_OBS_ASYNC_HOST");
+        return !value || std::strcmp(value, "0") != 0;
+    }();
+    if (!enabled)
+        return CaptureStatus::UseStaging;
+
+    uint64_t generation;
+    {
+        std::lock_guard guard(f.mutex);
+        if (f.input_path != InputPath::Host)
+            return CaptureStatus::Skipped;
+        if (f.mode != "cpu" || f.readback_failed)
+            return CaptureStatus::UseStaging;
+        generation = f.generation;
+    }
+    try {
+        const bool first = !f.host_capture;
+        std::unique_ptr<AsyncHostCapture> candidate;
+        if (first) {
+            candidate = std::make_unique<AsyncHostCapture>(4 * pixels);
+            candidate->open();
+        }
+        auto &capture = first ? *candidate : *f.host_capture;
+        auto pin = capture.try_acquire();
+        if (!pin) return CaptureStatus::Skipped;
+        auto fence = capture.submit(texture, pin);
+        if (first) {
+            capture.verify(texture, pin, fence, width, height);
+            f.host_capture = std::move(candidate);
+            blog(LOG_INFO, "[obs-ppmatting-xdna] Asynchronous CPU capture matches OBS staging");
+        }
+        f.timeline.render("stage", frame_id);
+        std::lock_guard guard(f.mutex);
+        if (f.generation != generation || f.input_path != InputPath::Host)
+            return CaptureStatus::Skipped;
+        if (f.readback_failed)
+            return CaptureStatus::UseStaging;
+        f.pending_readback = {std::move(pin), std::move(fence)};
+        f.pending = true;
+        f.pending_frame = frame_id;
+        f.timeline.render("queue", frame_id);
+        f.wake.notify_one();
+        return CaptureStatus::Queued;
+    } catch (const std::exception &error) {
+        blog(LOG_WARNING, "[obs-ppmatting-xdna] CPU capture: %s", error.what());
+        std::lock_guard guard(f.mutex);
+        if (f.generation == generation) f.reject_readback();
+        return CaptureStatus::UseStaging;
+    }
+}
+
+bool stage_host(Filter &f, gs_texture_t *texture, uint64_t frame_id)
+{
+    const auto status = stage_async_host(f, texture, frame_id);
+    if (status != CaptureStatus::UseStaging)
+        return status == CaptureStatus::Queued;
     if (!f.staging) {
         std::lock_guard guard(f.mutex);
-        if (f.input_path != InputPath::Host || f.staging_failed_generation == f.generation) return;
+        if (f.input_path != InputPath::Host || f.staging_failed_generation == f.generation) return false;
         try {
-            f.frame.resize(4 * pixels);
+            f.frame = std::make_unique_for_overwrite<uint8_t[]>(4 * pixels);
             f.staging = gs_stagesurface_create(width, height, GS_RGBA);
             if (!f.staging)
                 throw std::runtime_error("Could not create staging surface");
         } catch (const std::exception &error) {
             f.staging_failed_generation = f.generation;
             blog(LOG_ERROR, "[obs-ppmatting-xdna] Host input buffer: %s", error.what());
-            return;
+            return false;
         }
     }
     gs_stage_texture(f.staging, texture);
@@ -766,28 +1126,110 @@ void stage_host(Filter &f, gs_texture_t *texture, uint64_t frame_id)
     f.timeline.render("map_begin", frame_id);
     uint8_t *source = nullptr;
     uint32_t stride = 0;
+    bool queued = false;
     if (gs_stagesurface_map(f.staging, &source, &stride)) {
         f.timeline.render("map", frame_id);
         if (stride >= width * 4) {
             std::lock_guard guard(f.mutex);
             if (f.input_path == InputPath::Host) {
-                for (size_t y = 0; y < height; ++y)
-                    std::copy_n(source + y * stride, width * 4, f.frame.data() + y * width * 4);
+                if (stride == width * 4)
+                    std::memcpy(f.frame.get(), source, 4 * pixels);
+                else
+                    for (size_t y = 0; y < height; ++y)
+                        std::memcpy(f.frame.get() + y * width * 4, source + y * stride, width * 4);
+                f.pending_readback = {};
                 f.pending = true;
                 f.pending_frame = frame_id;
                 f.timeline.render("queue", frame_id);
+                queued = true;
                 f.wake.notify_one();
             }
         }
         gs_stagesurface_unmap(f.staging);
     }
+    return queued;
+}
+
+bool capture_input(Filter &f, obs_source_t *target, uint32_t cx, uint32_t cy, InputPath path,
+                   uint64_t frame_id, Clock::time_point captured_at)
+{
+    // A projector, preview and program output can render this filter in the same OBS tick.
+    // Always composite each view; enqueue one CPU inference input for the same target and size.
+    uint64_t tick = 0, generation = 0, sequence = 0;
+    auto *parent = obs_filter_get_parent(f.source);
+    if (path == InputPath::Host) {
+        {
+            std::lock_guard guard(f.mutex);
+            if (f.mode == "cpu") {
+                tick = obs_get_video_frame_time();
+                generation = f.generation;
+            }
+        }
+        const bool camera = tick && direct_progressive_camera(parent, target);
+        if (camera)
+            sequence = f.camera_sequence.load(std::memory_order_relaxed);
+        // The media source can update its texture through preload or seek. Observe decoded
+        // frames only for scheduling; every distinct video tick still captures the real texture.
+        const bool media = tick && target == parent && !camera && target &&
+            std::strcmp(obs_source_get_unversioned_id(target), "ffmpeg_source") == 0 &&
+            obs_source_get_deinterlace_mode(target) == OBS_DEINTERLACE_MODE_DISABLE;
+        const auto cadence = media ? f.camera_sequence.load(std::memory_order_relaxed) : sequence;
+        if (cadence || f.cadence_tick) f.observe_camera(tick, cadence);
+        // The output clock bounds the work even for a fast file or a chain of effects.
+        // Direct cameras provisionally use three threads until a measured fast window.
+        f.paced_input.store((tick && paced_output()) ||
+                            ((camera || media) && f.paced_camera.load(std::memory_order_relaxed)) ||
+                            (camera && !f.observed_fast_camera),
+                            std::memory_order_relaxed);
+
+        if (tick && generation == f.last_cpu_generation && target == f.last_cpu_target &&
+            cx == f.last_cpu_width && cy == f.last_cpu_height) {
+            if (tick == f.last_cpu_tick) {
+                f.timeline.render("repeat_view", frame_id);
+                return true;
+            }
+            // Refresh even a stalled camera periodically (e.g. hot-unplug or a source settings change).
+            if (sequence && sequence == f.last_camera_sequence && tick > f.last_cpu_tick &&
+                tick - f.last_cpu_tick < 250'000'000) {
+                f.timeline.render("repeat_camera", frame_id);
+                return true;
+            }
+        }
+    }
+    gs_texrender_reset(f.capture);
+    if (!gs_texrender_begin(f.capture, width, height)) {
+        return false;
+    }
+    vec4 transparent{};
+    gs_clear(GS_CLEAR_COLOR, &transparent, 0, 0);
+    gs_ortho(0, static_cast<float>(cx), 0, static_cast<float>(cy), -100, 100);
+    gs_blend_state_push();
+    gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+    if (target == parent && !(obs_source_get_output_flags(parent) & (OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_ASYNC)))
+        obs_source_default_render(target);
+    else
+        obs_source_video_render(target);
+    gs_blend_state_pop();
+    gs_texrender_end(f.capture);
+    f.timeline.render("scale", frame_id);
+    auto *texture = gs_texrender_get_texture(f.capture);
+    if ((path == InputPath::Host || !stage_shared(f, texture, frame_id, captured_at)) &&
+        !stage_host(f, texture, frame_id))
+        return true; // An existing mask still composites normally. Retry capture on the next render.
+    f.last_camera_sequence = sequence;
+    f.last_cpu_tick = tick;
+    f.last_cpu_generation = generation;
+    f.last_cpu_target = target;
+    f.last_cpu_width = cx;
+    f.last_cpu_height = cy;
+    return true;
 }
 
 void render(void *data, gs_effect_t *)
 {
     auto &f = *static_cast<Filter *>(data);
     const auto captured_at = Clock::now();
-    const auto input_path = f.prepare_shared_input();
+    const auto input_path = f.prepare_shared_input(true);
     const auto frame_id = f.timeline.enabled() ? ++f.captured : 0;
     f.timeline.render("begin", frame_id);
     struct TraceRenderEnd {
@@ -802,27 +1244,13 @@ void render(void *data, gs_effect_t *)
     auto *target = obs_filter_get_target(f.source);
     const auto cx = target ? obs_source_get_base_width(target) : 0;
     const auto cy = target ? obs_source_get_base_height(target) : 0;
-    gs_texrender_reset(f.capture);
-    if (!cx || !cy || !gs_texrender_begin(f.capture, width, height)) {
+    if (!cx || !cy || !capture_input(f, target, cx, cy, input_path, frame_id, captured_at)) {
         obs_source_skip_video_filter(f.source);
         return;
     }
-    vec4 transparent{};
-    gs_clear(GS_CLEAR_COLOR, &transparent, 0, 0);
-    gs_ortho(0, static_cast<float>(cx), 0, static_cast<float>(cy), -100, 100);
-    gs_blend_state_push();
-    gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
-    auto *parent = obs_filter_get_parent(f.source);
-    if (target == parent && !(obs_source_get_output_flags(parent) & (OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_ASYNC)))
-        obs_source_default_render(target);
-    else
-        obs_source_video_render(target);
-    gs_blend_state_pop();
-    gs_texrender_end(f.capture);
-    f.timeline.render("scale", frame_id);
-    auto *texture = gs_texrender_get_texture(f.capture);
-    if (!stage_shared(f, texture, frame_id, captured_at)) stage_host(f, texture, frame_id);
     bool new_matte = false;
+    bool same_matte = false;
+    bool inspect_matte = false;
     uint64_t uploaded_frame = 0;
     {
         std::lock_guard guard(f.mutex);
@@ -836,7 +1264,12 @@ void render(void *data, gs_effect_t *)
                 const auto late = Clock::now() - f.mask_captured_at > f.pair_window * 5 / 6;
                 f.late_masks = (f.late_masks << 1) | late;
             }
-            f.upload.swap(f.mask);
+            // The currently sampled texture already contains these exact alpha bytes.
+            same_matte = f.mode == "cpu" && f.have_mask &&
+                         std::memcmp(f.upload.data(), f.mask.data(), pixels) == 0;
+            if (!same_matte)
+                f.upload.swap(f.mask);
+            inspect_matte = !same_matte && f.sparse_matte_supported && f.mode == "cpu";
             uploaded_frame = f.published_frame;
             f.published = f.next_published;
             if (f.next_published) {
@@ -849,7 +1282,13 @@ void render(void *data, gs_effect_t *)
         }
     }
     if (new_matte) {
-        gs_texture_set_image(f.matte, f.upload.data(), width, false);
+        if (same_matte) {
+            f.timeline.render("mask_unchanged", uploaded_frame);
+        } else {
+            // Sampling only selects the shader. Both techniques use exact R8 alpha.
+            f.sparse_matte = inspect_matte && has_sparse_alpha(f.upload.data());
+            gs_texture_set_image(f.matte, f.upload.data(), width, false);
+        }
         f.timeline.render("upload", uploaded_frame);
     }
     if (!f.have_mask) {
@@ -858,10 +1297,10 @@ void render(void *data, gs_effect_t *)
     }
     if (!obs_source_process_filter_begin(f.source, GS_RGBA, OBS_NO_DIRECT_RENDERING))
         return;
-    gs_effect_set_texture(gs_effect_get_param_by_name(f.effect, "matte"), f.matte);
+    gs_effect_set_texture(f.matte_parameter, f.matte);
     gs_blend_state_push();
     gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-    obs_source_process_filter_tech_end(f.source, f.effect, cx, cy, "Mask");
+    obs_source_process_filter_tech_end(f.source, f.effect, cx, cy, f.sparse_matte ? "SparseMask" : "Mask");
     gs_blend_state_pop();
 }
 } // namespace
@@ -876,13 +1315,24 @@ bool obs_module_load()
     info.create = create;
     info.destroy = [](void *data) { delete static_cast<Filter *>(data); };
     info.update = [](void *data, obs_data_t *settings) { static_cast<Filter *>(data)->select(settings); };
+    info.filter_add = [](void *data, obs_source_t *parent) { static_cast<Filter *>(data)->attached(parent); };
     info.video_render = render;
-    info.get_defaults = [](obs_data_t *settings) { obs_data_set_default_string(settings, "device", "npu"); };
+    info.filter_video = [](void *data, obs_source_frame *frame) {
+        if (frame)
+            static_cast<Filter *>(data)->camera_sequence.fetch_add(1, std::memory_order_relaxed);
+        return frame;
+    };
+    info.get_defaults = [](obs_data_t *settings) {
+        obs_data_set_default_string(settings, "device", NpuAdapter::available() ? "npu" : "cpu");
+    };
     info.get_properties = [](void *) {
         auto *properties = obs_properties_create();
         auto *list = obs_properties_add_list(properties, "device", obs_module_text("Device"),
                                              OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
-        obs_property_list_add_string(list, "NPU (AMD XDNA2)", "npu");
+        const bool npu_available = NpuAdapter::available();
+        const auto npu = obs_property_list_add_string(list, npu_available ? "NPU (AMD XDNA2)" :
+                                                      obs_module_text("NpuUnavailable"), "npu");
+        obs_property_list_item_disable(list, npu, !npu_available);
         obs_property_list_add_string(list, "GPU (AMD MIGraphX)", "gpu");
         obs_property_list_add_string(list, "CPU", "cpu");
         return properties;

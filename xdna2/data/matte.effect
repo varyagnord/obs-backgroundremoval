@@ -17,9 +17,21 @@ Vertex transform(Vertex v) {
 float4 applyMask(Vertex v) : TARGET {
     return image.Sample(linearSampler, v.uv) * matte.Sample(linearSampler, v.uv).r;
 }
+float4 applySparseMask(Vertex v) : TARGET {
+    float alpha = matte.Sample(linearSampler, v.uv).r;
+    if (alpha == 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return image.Sample(linearSampler, v.uv) * alpha;
+}
 technique Mask {
     pass {
         vertex_shader = transform(v);
         pixel_shader = applyMask(v);
+    }
+}
+technique SparseMask {
+    pass {
+        vertex_shader = transform(v);
+        pixel_shader = applySparseMask(v);
     }
 }

@@ -208,7 +208,8 @@ class SharedNpuSession {
 public:
     using Binding = std::pair<std::shared_ptr<SharedNpuSession>, unsigned>;
 
-    static Binding open(const char *image, const char *weights, const int *fds, unsigned count)
+    static Binding open(const NpuAdapter &adapter, const char *image, const char *weights, const int *fds,
+                        unsigned count)
     {
         const auto revision = read_revision(image, weights);
         if (!revision)
@@ -230,7 +231,7 @@ public:
                 }
             }
         }
-        auto created = std::make_shared<SharedNpuSession>(image, weights, fds, count, *revision);
+        auto created = std::make_shared<SharedNpuSession>(adapter, image, weights, fds, count, *revision);
         if (!created->model || read_revision(image, weights) != revision)
             return {};
         if (created->supports_pair)
@@ -239,13 +240,14 @@ public:
         return {std::move(created), 0};
     }
 
-    SharedNpuSession(const char *image, const char *weights, const int *fds, unsigned count, Revision version)
-        : model(count == shared_input_layout::PairSlots
-                    ? ppmatting_obs_open_shared_pairs(image, weights, fds)
-                    : ppmatting_obs_open_shared(image, weights, fds), ppmatting_obs_close),
+    SharedNpuSession(const NpuAdapter &api, const char *image, const char *weights, const int *fds,
+                     unsigned count, Revision version)
+        : adapter(api), model(count == shared_input_layout::PairSlots
+                                  ? adapter.open_shared_pairs(image, weights, fds)
+                                  : adapter.open_shared(image, weights, fds), adapter.close),
           revision(version), slots_per_source(count),
-          supports_pair(ppmatting_obs_supports_pair(model.get())),
-          may_use_triplets(count == shared_input_layout::PairSlots && ppmatting_obs_supports_triplet(model.get())) {}
+          supports_pair(adapter.supports_pair(model.get())),
+          may_use_triplets(count == shared_input_layout::PairSlots && adapter.supports_triplet(model.get())) {}
 
     bool allows_source_pair(unsigned source) const
     {
@@ -290,7 +292,7 @@ public:
         const auto lock = lock_for_work();
         if (!healthy || !groups[source])
             return -1;
-        const int result = ppmatting_obs_shared_changed(model.get(), input_slot(source, slot));
+        const int result = adapter.shared_changed(model.get(), input_slot(source, slot));
         if (result < 0)
             fail();
         return result;
@@ -304,7 +306,7 @@ public:
         release_idle_triplet();
         close_turn();
         if (ensure_pair() &&
-            ppmatting_obs_run_shared_pair(model.get(), input_slot(source, first), input_slot(source, second),
+            adapter.run_shared_pair(model.get(), input_slot(source, first), input_slot(source, second),
                                          older, latest))
             return true;
         fail();
@@ -322,7 +324,7 @@ public:
         if (first_single || attached_sources() < 2 || !can_pair)
             return run_single(request, compare);
         if (compare) {
-            const auto difference = ppmatting_obs_shared_changed(model.get(), input_slot(source, slot));
+            const auto difference = adapter.shared_changed(model.get(), input_slot(source, slot));
             if (difference < 0) {
                 fail();
                 return -1;
@@ -423,7 +425,7 @@ public:
         std::lock_guard lock(mutex);
         if (attached_sources() > 1 && healthy) {
             const auto physical = *groups[source];
-            if (ppmatting_obs_detach_shared(model.get(), physical)) {
+            if (adapter.detach_shared(model.get(), physical)) {
                 for (auto &group : groups) {
                     if (group && *group > physical) --*group;
                 }
@@ -490,7 +492,7 @@ private:
         }
         const unsigned source = std::find(groups.begin(), groups.end(), std::nullopt) - groups.begin();
         const auto attach_group = slots_per_source == shared_input_layout::PairSlots
-            ? ppmatting_obs_attach_shared_pairs : ppmatting_obs_attach_shared;
+            ? adapter.attach_shared_pairs : adapter.attach_shared;
         const bool joined = healthy && source < MaxSources && attached_sources() == before && supports_pair &&
                             attach_group(model.get(), fds);
         if (joined) {
@@ -519,14 +521,14 @@ private:
     bool ensure_pair()
     {
         if (!paired)
-            paired = ppmatting_obs_enable_pair(model.get());
+            paired = adapter.enable_pair(model.get());
         return paired;
     }
 
     bool ensure_triplet()
     {
         if (!triplet_ready && prefers_triplet()) {
-            triplet_ready = ppmatting_obs_enable_triplet(model.get());
+            triplet_ready = adapter.enable_triplet(model.get());
             if (triplet_ready)
                 last_triplet = Clock::now();
             else
@@ -555,7 +557,7 @@ private:
         if (now - last_pair < std::chrono::seconds(5))
             return;
         last_pair = now;
-        const auto bytes = ppmatting_obs_release_idle_pair(model.get());
+        const auto bytes = adapter.release_idle_pair(model.get());
         if (bytes) {
             paired = triplet_ready = false;
             blog(LOG_INFO, "[obs-ppmatting-xdna] Released %zu bytes of idle paired XRT buffers", bytes);
@@ -570,7 +572,7 @@ private:
         if (now - last_triplet < std::chrono::seconds(5))
             return;
         last_triplet = now;
-        const auto bytes = ppmatting_obs_release_idle_triplet(model.get());
+        const auto bytes = adapter.release_idle_triplet(model.get());
         if (bytes) {
             triplet_ready = false;
             blog(LOG_INFO, "[obs-ppmatting-xdna] Released %zu bytes of idle triplet XRT workspace", bytes);
@@ -584,7 +586,7 @@ private:
         release_idle_pair();
         release_idle_triplet();
         close_turn();
-        const auto result = ppmatting_obs_run_shared(model.get(), input_slot(request.source, request.slot),
+        const auto result = adapter.run_shared(model.get(), input_slot(request.source, request.slot),
                                                     compare, request.mask);
         if (result == 0)
             ++singles;
@@ -603,14 +605,14 @@ private:
                                    input_slot(batch[1]->source, batch[1]->slot),
                                    input_slot(batch[2]->source, batch[2]->slot)};
             const std::array mattes{batch[0]->mask, batch[1]->mask, batch[2]->mask};
-            ok = ppmatting_obs_run_shared_triplet(model.get(), &slots, &mattes);
+            ok = adapter.run_shared_triplet(model.get(), &slots, &mattes);
             if (ok)
                 last_triplet = Clock::now();
         } else {
             release_idle_triplet();
             ++pairs;
             const auto &first = *batch[0], &second = *batch[1];
-            ok = ppmatting_obs_run_shared_pair(model.get(), input_slot(first.source, first.slot),
+            ok = adapter.run_shared_pair(model.get(), input_slot(first.source, first.slot),
                                               input_slot(second.source, second.slot), first.mask, second.mask);
         }
         for (unsigned index = 0; index < count; ++index) {
@@ -623,7 +625,8 @@ private:
             last_pair = std::chrono::steady_clock::now();
     }
 
-    std::unique_ptr<void, decltype(&ppmatting_obs_close)> model;
+    const NpuAdapter &adapter;
+    NpuAdapter::Model model;
     const Revision revision;
     const unsigned slots_per_source;
     const bool supports_pair;
