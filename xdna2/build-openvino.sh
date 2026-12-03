@@ -17,14 +17,27 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 spatial=cpu/spatial-sparsity
-flags=(-std=c++20 -O3 -march=x86-64 -Wall -Wextra -Werror -fPIC)
-exports=(-DPP_SPARSE_STRIPES -DPP_SPARSE_PANELS -DPP_SPARSE_GRID -DPP_SPARSE_COMPACT)
+flags=(-std=c++20 -O3 -march=x86-64 -ffp-contract=off -Wall -Wextra -Werror -fPIC)
+exports=(-DPP_SPARSE_STRIPES -DPP_SPARSE_PANELS -DPP_SPARSE_GRID -DPP_SPARSE_COMPACT
+    -DPP_SPARSE_VECTOR_PACK -DPP_SPARSE_SPATIAL_VECTOR_PACK
+    -DPP_HEAD_RESIZE -DPP_HEAD_RESIZE_PAIRS -DPP_REDUCE_CONCAT
+    -DPP_REDUCE_CONCAT_MLFF4 -DPP_REDUCE_CONCAT_WIDE -DPP_MLFF_GATE_JOIN
+    -DPP_MLFF_RESIZE_DEPTHWISE -DPP_SPARSE_STEM_PANEL -DPP_STEM_PANEL_TASK_MULTIPLIER=3
+    -DPP_TAIL_CONV -DPP_TAIL_BYTE_PACK -DPP_TAIL_TILE_WIDTH=56)
 link=(-isystem "$sdk/include" -L "$sdk/libs" -l:"${core##*/}" -Wl,--disable-new-dtags,-rpath,'$ORIGIN' -Wl,-z,defs)
 
-g++ "${flags[@]}" -mtune=native -c "$spatial/spatial.cpp" -o "$scratch/spatial.o"
-g++ "${flags[@]}" -mtune=native -c cpu/activation-sparsity/pointwise.cpp -o "$scratch/pointwise.o"
-g++ "${flags[@]}" -mtune=generic -ffp-contract=off -fvisibility=hidden -shared -pthread "${exports[@]}" \
-    cpu/openvino-cpu.cpp "$scratch/spatial.o" "$scratch/pointwise.o" cpu/output-sigmoid/kernel.cpp \
+g++ "${flags[@]}" -mtune=raptorlake -fvisibility=hidden -c "$spatial/spatial.cpp" -o "$scratch/spatial.o"
+g++ "${flags[@]}" -mtune=raptorlake -fvisibility=hidden -c cpu/activation-sparsity/pointwise.cpp -o "$scratch/pointwise.o"
+g++ "${flags[@]}" -mtune=raptorlake -fvisibility=hidden -DPP_SPARSE_STEM_PANEL \
+    -DPP_STEM_PANEL_BATCH=4 -c "$spatial/backbone-panel.cpp" -o "$scratch/backbone-panel.o"
+g++ "${flags[@]}" -mtune=raptorlake -fvisibility=hidden -DPP_TAIL_BYTE_PACK -DPP_TAIL_TILE_WIDTH=56 \
+    -c cpu/output-fusion/tail-conv.cpp -o "$scratch/tail-conv.o"
+cc -std=c11 -O3 -march=x86-64 -mtune=raptorlake -ffp-contract=off -fPIC -fvisibility=hidden \
+    -Wall -Wextra -Werror -DPP_REDUCE_CONCAT -DPP_REDUCE_CONCAT_MLFF4 -DPP_REDUCE_CONCAT_WIDE \
+    -DPP_MLFF_GATE_JOIN -c cpu/cpu-properties/reduce32.c -o "$scratch/reduce32.o"
+g++ "${flags[@]}" -mtune=generic -fvisibility=hidden -shared -pthread "${exports[@]}" \
+    cpu/openvino-cpu.cpp "$scratch/spatial.o" "$scratch/pointwise.o" "$scratch/backbone-panel.o" \
+    "$scratch/reduce32.o" "$scratch/tail-conv.o" cpu/output-sigmoid/kernel.cpp \
     -I. -Icpu -I"$spatial" "${link[@]}" -ltbb -ldl -o "$output/ppmatting-cpu.so"
 g++ "${flags[@]}" -mtune=generic -ffp-contract=off -fvisibility=hidden -shared -pthread \
     -DPP_SPARSE_SHARE_BLOB -DPP_SPARSE_MMAP_DICT -DPP_SPARSE_CHUNK_DIGEST \

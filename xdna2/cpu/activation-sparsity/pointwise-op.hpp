@@ -85,9 +85,16 @@ public:
             const int width = static_cast<int>(shape[2]);
             const int groups = pixels / 4;
             const int threads = std::clamp(oneapi::tbb::this_task_arena::max_concurrency(), 1, 3);
+#ifdef PP_SPARSE_VECTOR_PACK
+            bool vector_pack = __builtin_cpu_supports("popcnt");
+            const auto evaluate_grid = vector_pack ?
+                cache_grid::evaluate<2, false, false, cache_grid::Packing::WideTable> : cache_grid::evaluate<2>;
+#else
+            constexpr auto evaluate_grid = cache_grid::evaluate<2>;
+#endif
             oneapi::tbb::parallel_for(0, threads, [&](int t) {
-                cache_grid::evaluate<2>(source, weights, bias, result, t * groups / threads,
-                                        (t + 1) * groups / threads, width, in_channels, out_channels);
+                evaluate_grid(source, weights, bias, result, t * groups / threads,
+                              (t + 1) * groups / threads, width, in_channels, out_channels);
             });
             return true;
         }

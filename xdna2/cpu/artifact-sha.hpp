@@ -4,7 +4,7 @@
 namespace artifact_sha {
 inline constexpr std::string_view model = "bdd48511e1ab04106058d868afebe2d866c7380f6754338190194b55d60858e1";
 inline constexpr std::string_view weights = "a5b1e3f4e57c176c1813a56903e1428eda5caeefddaf55bcad5ceb94204536eb";
-inline constexpr std::string_view patch = "4ab5f3c527fdc708edecc868d73c67d175513ea6dabf436a3b5cd84e37fc27fb";
+inline constexpr std::string_view patch = "b5b330cbeb81b3bbcc8f0b4abe93f09c68af13ea1489e6fc17b0fb40fb8f5985";
 inline constexpr std::size_t weights_size = 23198864;
 inline constexpr std::string_view weight_chunks[] = {
     "c3bff1615dd6a3f5f72789bee110167a3ecfc0fa49e036e1996c0a16dc39134d",

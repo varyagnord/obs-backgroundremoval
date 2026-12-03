@@ -1,7 +1,9 @@
 #include "../activation-sparsity/fma-tile.hpp"
+#include "../weight-locality/compact-pack.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 
 namespace {
@@ -45,8 +47,20 @@ constexpr auto offsets = make_offsets();
 struct Tile {
     alignas(32) float activation[(max_coefficients + 1) * positions];
     uint16_t indices[max_coefficients + 1];
-    int count;
+    int count, first_pixel;
 };
+
+template<int Format>
+int tile_start(int pixel, int width)
+{
+    if constexpr (Format == 5) {
+        const int group = pixel / positions;
+        const int columns = width / 2;
+        return (group / columns) * 2 * width + (group % columns) * 2;
+    } else {
+        return pixel;
+    }
+}
 
 template<int Format>
 [[gnu::target("avx2,fma")]] inline void compact(Tile &tile, int &count, int index, unsigned mask,
@@ -84,11 +98,18 @@ template<bool Sparse, int Format>
 {
     alignas(32) static constexpr float padding[max_coefficients / 9]{};
     int ys[positions], xs[positions];
-    const int row = pixel / ow, col = pixel % ow;
+    const int start = tile_start<Format>(pixel, ow);
+    tile.first_pixel = start;
+    const int row = start / ow, col = start % ow;
     for (int p = 0; p < positions; ++p) {
-        const bool next = col + p >= ow;
-        ys[p] = (row + next) * stride - 1;
-        xs[p] = (col + p - (next ? ow : 0)) * stride - 1;
+        if constexpr (Format == 5) {
+            ys[p] = (row + p / 2) * stride - 1;
+            xs[p] = (col + p % 2) * stride - 1;
+        } else {
+            const bool next = col + p >= ow;
+            ys[p] = (row + next) * stride - 1;
+            xs[p] = (col + p - (next ? ow : 0)) * stride - 1;
+        }
     }
     int count = 0;
     for (int dy = 0; dy < 3; ++dy)
@@ -124,7 +145,17 @@ template<bool Sparse, int Format>
                 const auto va = _mm256_loadu_ps(a + channel), vb = _mm256_loadu_ps(b + channel);
                 const auto vc = _mm256_loadu_ps(c + channel), vd = _mm256_loadu_ps(d + channel);
                 unsigned mask = Sparse ? active(va, vb, vc, vd) : 255;
-                if constexpr (Format != 0) {
+                if constexpr (Format == 4 || Format == 5) {
+                    if (mask) {
+                        // Packed entries never outnumber the channels already visited, so the
+                        // full eight-channel store fits even for the final kernel position.
+                        cache_grid::store_compact_channels<cache_grid::Packing::WideTable>(
+                            va, vb, vc, vd, mask, base + channel,
+                            tile.activation + positions * count, tile.indices + count);
+                        count += std::popcount(mask);
+                    }
+                    continue;
+                } else if constexpr (Format != 0) {
                     if (mask)
                         compact<Format>(tile, count, base + channel, mask, va, vb, vc, vd);
                     continue;
@@ -141,6 +172,21 @@ template<bool Sparse, int Format>
             }
         }
     tile.count = count;
+}
+
+template<int Format, int Vectors, bool Sparse>
+[[gnu::target("avx2,fma"), gnu::always_inline]] inline void project(
+    const Tile &tile, const float *weights, const float *bias, float *result, int outputs, int width)
+{
+    if constexpr (Format == 5) {
+        static_assert(Sparse);
+        ppmatting_bench::multiply<positions, Vectors, Sparse, false, 2>(
+            tile.activation, tile.indices, tile.count, weights, bias, result, outputs, width * outputs);
+    } else {
+        (void)width;
+        ppmatting_bench::multiply<positions, Vectors, Sparse>(
+            tile.activation, tile.indices, tile.count, weights, bias, result, outputs);
+    }
 }
 
 template<int Panel, bool Sparse, int Format, int Vectors>
@@ -168,19 +214,15 @@ template<int Panel, bool Sparse, int Format, int Vectors>
             const int remaining = outputs - begin;
             for (int i = 0; i < count; ++i) {
                 const auto &tile = tiles[i];
-                auto *result = output + (pixel + i * positions) * outputs + begin;
+                auto *result = output + tile.first_pixel * outputs + begin;
                 if (remaining >= block)
-                    ppmatting_bench::multiply<positions, Vectors, Sparse>(
-                        tile.activation, tile.indices, tile.count, packed, bias + begin, result, outputs);
+                    project<Format, Vectors, Sparse>(tile, packed, bias + begin, result, outputs, ow);
                 else if (remaining == 24)
-                    ppmatting_bench::multiply<positions, 3, Sparse>(
-                        tile.activation, tile.indices, tile.count, packed, bias + begin, result, outputs);
+                    project<Format, 3, Sparse>(tile, packed, bias + begin, result, outputs, ow);
                 else if (remaining == 16)
-                    ppmatting_bench::multiply<positions, 2, Sparse>(
-                        tile.activation, tile.indices, tile.count, packed, bias + begin, result, outputs);
+                    project<Format, 2, Sparse>(tile, packed, bias + begin, result, outputs, ow);
                 else
-                    ppmatting_bench::multiply<positions, 1, Sparse>(
-                        tile.activation, tile.indices, tile.count, packed, bias + begin, result, outputs);
+                    project<Format, 1, Sparse>(tile, packed, bias + begin, result, outputs, ow);
             }
         }
     }
@@ -210,6 +252,10 @@ void choose(const float *input, const float *weights, const float *bias, float *
         dispatch<true, 2, Vectors>(input, weights, bias, output, h, w, channels, outputs, stride, first, end, panel);
     else if (format == 3)
         dispatch<true, 3, Vectors>(input, weights, bias, output, h, w, channels, outputs, stride, first, end, panel);
+    else if (format == 4)
+        dispatch<true, 4, Vectors>(input, weights, bias, output, h, w, channels, outputs, stride, first, end, panel);
+    else if (format == 5)
+        dispatch<true, 5, Vectors>(input, weights, bias, output, h, w, channels, outputs, stride, first, end, panel);
     else
         dispatch<true, 0, Vectors>(input, weights, bias, output, h, w, channels, outputs, stride, first, end, panel);
 }
@@ -220,11 +266,14 @@ extern "C" bool run_spatial(const float *input, const float *weights, const floa
                             int first, int end, int panel, bool sparse, int format, int block)
 {
     if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("fma") ||
-        (stride != 1 && stride != 2) || h <= 0 || h > 256 || w < 4 * stride || w > 448 ||
-        channels <= 0 || channels > 256 || channels % 8 || outputs <= 0 || outputs > 128 || outputs % 8 ||
-        first < 0 || end <= first || first % positions || end % positions ||
-        end > ((h + stride - 1) / stride) * ((w + stride - 1) / stride) ||
-        (panel != 4 && panel != 8 && panel != 16) || format < 0 || format > 3 ||
+        (stride != 1 && stride != 2) || h <= 0 || h > 256 || w < 4 * stride || w > 448)
+        return false;
+    const int oh = (h + stride - 1) / stride, ow = (w + stride - 1) / stride;
+    if (channels <= 0 || channels > 256 || channels % 8 || outputs <= 0 || outputs > 128 || outputs % 8 ||
+        first < 0 || end <= first || first % positions || end % positions || end > oh * ow ||
+        (panel != 4 && panel != 8 && panel != 16) || format < 0 || format > 5 ||
+        (format >= 4 && !__builtin_cpu_supports("popcnt")) ||
+        (format == 5 && (oh % 2 || ow % 2)) ||
         (format == 3 && (channels != 32 || h != 128 || w != 224 || stride != 2)) ||
         (block != 16 && block != 24 && block != 32))
         return false;

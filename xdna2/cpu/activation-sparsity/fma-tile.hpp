@@ -5,9 +5,10 @@
 
 namespace ppmatting_bench {
 
-template<int Rows, int Vectors, bool Sparse, bool Planar = false>
+template<int Rows, int Vectors, bool Sparse, bool Planar = false, int Columns = Rows, int ActivationPitch = 0>
 [[gnu::target("avx2,fma")]] static void multiply(const float *activation, const uint16_t *indices, int count,
-                                          const float *weights, const float *bias, float *result, int stride)
+                                          const float *weights, const float *bias, float *result,
+                                          int stride, int row_stride = 0)
 {
     __m256 accumulators[Rows][Vectors];
     for (auto &row : accumulators)
@@ -20,7 +21,8 @@ template<int Rows, int Vectors, bool Sparse, bool Planar = false>
         for (int v = 0; v < Vectors; ++v)
             coefficients[v] = _mm256_loadu_ps(weights + channel * Vectors * 8 + v * 8);
         for (int p = 0; p < Rows; ++p) {
-            const auto x = _mm256_set1_ps(activation[i * Rows + p]);
+            const int offset = ActivationPitch ? p * ActivationPitch + i : i * Rows + p;
+            const auto x = _mm256_set1_ps(activation[offset]);
             for (int v = 0; v < Vectors; ++v)
                 accumulators[p][v] = _mm256_fmadd_ps(x, coefficients[v], accumulators[p][v]);
         }
@@ -53,8 +55,10 @@ template<int Rows, int Vectors, bool Sparse, bool Planar = false>
             _mm_storeu_ps(channel + 6 * stride, c);
             _mm_storeu_ps(channel + 7 * stride, d);
         } else {
-            for (int p = 0; p < Rows; ++p)
-                _mm256_storeu_ps(result + p * stride + v * 8, scaled[p]);
+            for (int p = 0; p < Rows; ++p) {
+                const int offset = (p / Columns) * row_stride + (p % Columns) * stride;
+                _mm256_storeu_ps(result + offset + v * 8, scaled[p]);
+            }
         }
     }
 }

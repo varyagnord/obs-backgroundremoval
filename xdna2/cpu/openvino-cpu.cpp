@@ -1,5 +1,20 @@
 #include "shared-blob.hpp"
 #include "spatial-op.hpp"
+#ifdef PP_HEAD_RESIZE
+#include "head-resize/resize-join.hpp"
+#endif
+#ifdef PP_REDUCE_CONCAT
+#include "cpu-properties/reduce-concat-op.hpp"
+#endif
+#ifdef PP_MLFF_GATE_JOIN
+#include "cpu-properties/gate-join.hpp"
+#endif
+#ifdef PP_MLFF_RESIZE_DEPTHWISE
+#include "cpu-properties/resize-depthwise-op.hpp"
+#endif
+#ifdef PP_TAIL_CONV
+#include "output-fusion/tail-conv-op.hpp"
+#endif
 #include "activation-sparsity/pointwise-op.hpp"
 #ifdef PP_SPARSE_COMPACT
 #include "cache-loader.hpp"
@@ -112,6 +127,21 @@ ov::CompiledModel compile_cpu(const std::string &path, int threads, int streams,
                 core.add_extension(std::make_shared<ov::OpExtension<sparse_spatial::Spatial>>());
                 core.add_extension(std::make_shared<ov::OpExtension<sparse_pointwise::Pointwise>>());
                 core.add_extension(std::make_shared<ov::OpExtension<sparse_pointwise::Pool>>());
+#ifdef PP_HEAD_RESIZE
+                core.add_extension(std::make_shared<ov::OpExtension<head_resize::ResizeJoin>>());
+#endif
+#ifdef PP_REDUCE_CONCAT
+                core.add_extension(std::make_shared<ov::OpExtension<PPMattingReduceConcat>>());
+#endif
+#ifdef PP_MLFF_GATE_JOIN
+                core.add_extension(std::make_shared<ov::OpExtension<mlff_gate::GateJoin>>());
+#endif
+#ifdef PP_MLFF_RESIZE_DEPTHWISE
+                core.add_extension(std::make_shared<ov::OpExtension<mlff_resize_depthwise::ResizeDepthwise>>());
+#endif
+#ifdef PP_TAIL_CONV
+                core.add_extension(std::make_shared<ov::OpExtension<matte_output::TailConvolution>>());
+#endif
             });
 #ifdef PP_SPARSE_COMPACT
             auto compiled = blob.import(core, model_path, weights, properties);

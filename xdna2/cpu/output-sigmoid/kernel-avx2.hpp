@@ -13,7 +13,7 @@ constexpr float fp(uint32_t bits) { return std::bit_cast<float>(bits); }
 // The operation order matters for byte masks at quantization boundaries.
 // openvinotoolkit/oneDNN@12bc410b707814ea1e9082094cb2e930c9e6c319
 // src/cpu/x64/injectors/jit_uni_eltwise_injector.cpp
-[[gnu::target("avx2,fma"), gnu::always_inline]] inline __m256i quantize(__m256 input)
+[[gnu::target("avx2,fma"), gnu::always_inline]] inline __m256 logistic(__m256 input)
 {
     const auto one = _mm256_set1_ps(1.0f);
     const auto sign = _mm256_set1_ps(-0.0f);
@@ -33,7 +33,12 @@ constexpr float fp(uint32_t bits) { return std::bit_cast<float>(bits); }
     const auto exp_x = _mm256_mul_ps(_mm256_mul_ps(poly, power), _mm256_set1_ps(2.0f));
     const auto ratio = _mm256_div_ps(exp_x, _mm256_add_ps(exp_x, one));
     const auto sigmoid = _mm256_blendv_ps(_mm256_sub_ps(one, ratio), ratio, input);
-    const auto alpha = _mm256_and_ps(ordered_input, sigmoid);
+    return _mm256_and_ps(ordered_input, sigmoid);
+}
+
+[[gnu::target("avx2,fma"), gnu::always_inline]] inline __m256i quantize(__m256 input)
+{
+    const auto alpha = logistic(input);
     return _mm256_cvttps_epi32(_mm256_fmadd_ps(alpha, _mm256_set1_ps(255.0f), _mm256_set1_ps(0.5f)));
 }
 
