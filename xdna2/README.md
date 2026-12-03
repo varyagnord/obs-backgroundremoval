@@ -1,10 +1,14 @@
 # PP-MattingV2 XDNA2 filter
 
-[Downloads](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Licenses](docs/LICENSING.md) · [Русский](README.ru.md)
+[Downloads](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.3) · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Licenses](docs/LICENSING.md) · [Русский](README.ru.md)
 
 [Windows x64 release](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2) · [Windows installation](windows/INSTALL.md)
 
 The source filter is implemented in `filter.cpp`. The render path prepares RGB on the GPU and can share input buffers through DMA-BUF. The XRT bridge uses a common weight buffer and one-, two- or three-frame submissions. The model program runs on XDNA2. The worker queues fresh frames for mask generation and uploads each result for OBS compositing.
+
+## Linux 0.2.3
+
+The Intel Raptor Lake OpenVINO graph fuses the MLFF resize and feature operations, runs a sparse early backbone convolution, and writes the R8 mask directly from the final convolution. Linux retains the ordinary OpenVINO path for other supported CPUs and for an unusable optimized cache.
 
 ## Rebuild the filter
 

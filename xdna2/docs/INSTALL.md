@@ -16,13 +16,13 @@ installed separately.
    system.
 
 ```bash
-sudo dnf install ./obs-ppmatting-xdna-0.2.2-1.fc45.x86_64.rpm
+sudo dnf install ./obs-ppmatting-xdna-0.2.3-1.fc45.x86_64.rpm
 ```
 
 On Debian 13 or Ubuntu 26.04, open the DEB in the software installer or run:
 
 ```bash
-sudo apt install ./obs-ppmatting-xdna_0.2.2_amd64.deb
+sudo apt install ./obs-ppmatting-xdna_0.2.3_amd64.deb
 ```
 
 For installation on Fedora without administrator privileges, download the ZIP.
@@ -36,4 +36,4 @@ Use one installation method. To uninstall, remove that folder or run
 Verify downloads with the release's `SHA256SUMS`. The ZIP includes a second
 manifest inside the plugin folder. AMD XDNA2 requires the host kernel driver
 and firmware. AMD MIGraphX requires a compatible system ONNX Runtime build
-with the MIGraphX provider and ROCm. Windows has its own ZIP in the same release. macOS and Flatpak require separate builds.
+with the MIGraphX provider and ROCm. The Windows x64 ZIP is available in [0.2.2](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2). macOS and Flatpak require separate builds.

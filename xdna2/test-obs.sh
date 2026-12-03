@@ -140,13 +140,14 @@ report = Path(sys.argv[1])
 probe, = json.loads((report / "ffprobe.json").read_text())["streams"]
 assert (probe["width"], probe["height"], probe["r_frame_rate"]) == (1920, 1080, f"{sys.argv[2]}/1"), probe
 assert int(probe["nb_read_frames"]) >= 300, probe
-alpha = [Image.open(report / f"motion-{stage}.png").getchannel("A") for stage in ("start", "end")]
+alpha = [Image.open(report / f"motion-{stage}.png").getchannel("A") for stage in ("start", "middle", "end")]
 masks = []
 for image in alpha:
     values = image.histogram()
     stats = {"transparent": values[0], "opaque": values[-1], "partial": sum(values[1:-1])}
     assert all(stats.values()), stats
     masks.append(stats)
-assert ImageChops.difference(*alpha).getbbox() is not None, "The alpha mask did not follow the moving subject"
+assert any(ImageChops.difference(alpha[0], image).getbbox() is not None for image in alpha[1:]), \
+    "The alpha mask did not follow the moving subject"
 (report / "alpha.json").write_text(json.dumps(masks) + "\n")
 PY

@@ -15,13 +15,13 @@ OBS и системные графические библиотеки устан
    AMD XDNA2 выберите **NPU**.
 
 ```bash
-sudo dnf install ./obs-ppmatting-xdna-0.2.2-1.fc45.x86_64.rpm
+sudo dnf install ./obs-ppmatting-xdna-0.2.3-1.fc45.x86_64.rpm
 ```
 
 В Debian 13 или Ubuntu 26.04 откройте DEB в менеджере приложений или выполните:
 
 ```bash
-sudo apt install ./obs-ppmatting-xdna_0.2.2_amd64.deb
+sudo apt install ./obs-ppmatting-xdna_0.2.3_amd64.deb
 ```
 
 Для установки в Fedora без прав администратора скачайте ZIP и распакуйте внутреннюю
@@ -35,4 +35,4 @@ sudo apt install ./obs-ppmatting-xdna_0.2.2_amd64.deb
 Контрольные суммы скачанных файлов находятся в `SHA256SUMS`. В ZIP также есть
 манифест файлов самого плагина. Для AMD XDNA2 нужны драйвер ядра и прошивка.
 Для AMD MIGraphX нужны системный ONNX Runtime с этим провайдером и ROCm.
-Для Windows в том же релизе есть отдельный ZIP. macOS и Flatpak требуют отдельных сборок.
+ZIP для Windows x64 доступен в [версии 0.2.2](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2). macOS и Flatpak требуют отдельных сборок.

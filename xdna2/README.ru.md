@@ -2,13 +2,11 @@
 
 Дополнение форка для нативной OBS Studio 32.2 на Linux x86-64. Фильтр удаляет фон на лету. Все 317 узлов PP-MattingV2 с входом 448×256 выполняются на NPU. Одно задание XRT может вернуть до трёх масок. Проверена работа сцены с шестью источниками.
 
-[Скачать RPM, DEB или ZIP](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2) · [Установка](docs/INSTALL.ru.md) · [Методика и данные](docs/BENCHMARKS.md) · [Лицензии](docs/LICENSING.md) · [English](../README.md)
+[Скачать RPM, DEB или ZIP](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.3) · [Установка](docs/INSTALL.ru.md) · [Методика и данные](docs/BENCHMARKS.md) · [Лицензии](docs/LICENSING.md) · [English](../README.md)
 
-## Версия 0.2.2
+## Версия 0.2.3 для Linux
 
-Выпуск для Fedora 45, Debian 13 и Ubuntu 26.04 включает режим CPU на OpenVINO с динамическим выбором
-AVX2/FMA или AVX-VNNI, точным выходом маски R8 и асинхронным чтением кадров.
-AMD XDNA2 остаётся доступен на совместимом оборудовании.
+На Intel Raptor Lake ускорены объединение признаков MLFF, ранняя свёртка и запись маски R8. На i9-13900HK при виртуальном входе 1080p30 и холсте 1440p60 CPU-время OBS снизилось на 5,09–6,04% относительно контрольной Linux-сборки начала замеров. Результат получен в двух сценах при обоих порядках запуска. В нативном тесте при 30 Гц совпали все 1 152 контрольные маски. Обычный путь OpenVINO доступен на других поддерживаемых процессорах и при недоступном оптимизированном кэше. [Windows x64 0.2.2](https://github.com/varyagnord/obs-backgroundremoval/releases/tag/xdna-v0.2.2)
 
 ## Замеры предыдущей версии на AMD
 

@@ -13,7 +13,9 @@ archive="$name-$version-fedora45-x86_64"
 mkdir -- "$report"
 mkdir -- "$report/"{rpm,zip,empty}
 (cd "$dist" && sha256sum -c SHA256SUMS)
-rpm2cpio "$dist/$name-$version-1.fc45.x86_64.rpm" | (cd "$report/rpm" && cpio -idm --quiet)
+rpm2cpio "$dist/$name-$version-1.fc45.x86_64.rpm" > "$report/payload.cpio"
+(cd "$report/rpm" && cpio -idm --quiet) < "$report/payload.cpio"
+rm -- "$report/payload.cpio"
 unzip -tq "$dist/$archive.zip"
 unzip -q "$dist/$archive.zip" -d "$report/zip"
 plugin="$report/zip/$archive/$name"

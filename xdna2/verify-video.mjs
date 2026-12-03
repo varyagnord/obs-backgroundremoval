@@ -46,7 +46,9 @@ try {
     if (!recording)
         throw new Error('OBS did not start recording in the test profile');
     await snapshot('motion-start');
-    await wait(12000);
+    await wait(5300);
+    await snapshot('motion-middle');
+    await wait(6700);
     await snapshot('motion-end');
     const active = await request('GetRecordStatus');
     const after = await request('GetStats');
